@@ -814,6 +814,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	service.PreserveOpenAIWSHandshakeClientSource(c, body)
 	setOpsRequestContext(c, "", false)
 	sessionHashBody := body
+	service.BeginResponseAudit(c, body)
 	body, ok = h.normalizeOpenAIResponsesCompactRequest(c, reqLog, body)
 	if !ok {
 		return
@@ -1190,6 +1191,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		body, forwardBody = clean, mapped
 		previousResponseID = ""
 		omittedEncryptedHistory = true
+		c.Set("auditDetached", true)
 		c.Request = c.Request.WithContext(next)
 		reqLog.Info("openai.encrypted_history_409_omitted", zap.Bool("context_loss", true))
 		return nil

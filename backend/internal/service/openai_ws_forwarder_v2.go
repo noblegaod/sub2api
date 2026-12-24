@@ -565,6 +565,11 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 		if err := s.priorityLatencyBeforeSend(ctx, account); err != nil {
 			return err
 		}
+		if auditSocket != "" {
+			if encoded, e := json.Marshal(value); e == nil {
+				recordAuditAttempt(c, account, 0, nil, encoded, 0)
+			}
+		}
 		if err := lease.WriteJSONWithContextTimeout(ctx, value, s.openAIWSWriteTimeout()); err != nil {
 			lease.MarkBroken()
 			logOpenAIWSModeInfo(

@@ -2243,6 +2243,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			}
 		}
 		latencyGenerationStartedTurn = turn
+		recordAuditAttempt(c, latest, turn, clientPayload, upstreamPayload, 0)
 		if err := lease.WriteJSONWithContextTimeout(ctx, json.RawMessage(upstreamPayload), s.openAIWSWriteTimeout()); err != nil {
 			return nil, wrapOpenAIWSIngressTurnError(
 				"write_upstream",

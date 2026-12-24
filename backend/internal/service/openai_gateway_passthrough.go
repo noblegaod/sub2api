@@ -437,7 +437,15 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 		resp, err = func() (*http.Response, error) {
 			stop := s.startOpenAIHeaderWaitKeepalive(c, reqStream)
 			defer stop()
-			return s.doOpenAIUpstream(upstreamReq, proxyURL, account)
+			res, e := s.doOpenAIUpstream(upstreamReq, proxyURL, account)
+			if auditSocket != "" {
+				code := 0
+				if res != nil {
+					code = res.StatusCode
+				}
+				recordHTTPAudit(c, account, body, code)
+			}
+			return res, e
 		}()
 		SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(upstreamStart).Milliseconds())
 		if err != nil {

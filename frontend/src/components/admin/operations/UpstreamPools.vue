@@ -1,16 +1,16 @@
 <template>
-  <details
-    class="card p-4"
+  <component
+    :is="importOnly ? BaseDialog : 'details'"
     ref="panel"
-    data-testid="upstream-pools"
-    :open="!!route?.query?.account_id || !!route?.query?.pool_id"
-    @toggle="onToggle">
-    <summary class="cursor-pointer font-semibold">{{ t('upstreamPools.upstreamAccountsAndSharedConcurrency') }}
+    v-bind="importOnly
+      ? { show: !!draft, title: t('upstreamPools.newUpstreamAccount'), width: 'wide', onClose: cancelDraft, showCloseButton: !busy, closeOnEscape: !busy }
+      : { class: 'card p-4', 'data-testid': 'upstream-pools', open: !!route?.query?.account_id || !!route?.query?.pool_id, onToggle }">
+    <summary v-if="!importOnly" class="cursor-pointer font-semibold">{{ t('upstreamPools.upstreamAccountsAndSharedConcurrency') }}
       <UpstreamPoolNotice v-if="userId" :user-id="userId" />
     </summary>
     <div class="mt-4 space-y-4">
       <p class="text-sm text-gray-500">{{ t('upstreamPools.explicitlyBindLinesSharingOne') }}</p>
-      <div class="flex gap-2">
+      <div v-if="!importOnly" class="flex gap-2">
         <button class="btn btn-secondary" :disabled="busy" @click="load">{{ t('upstreamPools.refresh') }}</button>
         <button class="btn btn-primary" :disabled="busy" @click="create">{{ t('upstreamPools.newUpstreamAccount') }}</button>
       </div>
@@ -339,18 +339,19 @@
         <button type="button" class="btn btn-secondary" @click="addLine">{{ t('upstreamPools.addLine') }}</button>
         <div class="flex gap-2">
           <button class="btn btn-primary" :disabled="busy || duplicateDraft || (!!draft.upstream_channel_id && !draft.confirm_upstream_channel_binding)">{{ t('upstreamPools.save') }}</button>
-          <button type="button" class="btn btn-secondary" @click="cancelDraft">{{ t('upstreamPools.cancel') }}</button>
+          <button type="button" class="btn btn-secondary" :disabled="busy" @click="cancelDraft">{{ t('upstreamPools.cancel') }}</button>
         </div>
       </form>
     </div>
-  </details>
+  </component>
 </template>
 <script setup lang="ts">
 import { ref, computed, nextTick } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
+import BaseDialog from '@/components/common/BaseDialog.vue'
 import UpstreamPoolNotice from '@/components/account/UpstreamPoolNotice.vue'
-defineProps<{ userId?: number | null }>()
+const props = defineProps<{ userId?: number | null; importOnly?: boolean }>()
 import type { ChannelBinding, UpstreamChannel } from '@/api/admin/upstreamChannels'
 async function client() { return (await import('@/api/client')).apiClient; }
 interface Rule {
@@ -429,7 +430,7 @@ interface Pool {
 }
 const { t } = useI18n();
 const emit = defineEmits<{ changed: [] }>()
-const panel = ref<HTMLDetailsElement | null>(null)
+const panel = ref<HTMLDetailsElement | InstanceType<typeof BaseDialog> | null>(null)
 function startImport(seed: { kind: 'sub2api' | 'new_api'; name: string; url: string; key: string; concurrency: number; groups: number[]; models: string[] }) {
   if (busy.value || (draft.value && !window.confirm(t('upstreamPools.replaceDraft')))) return false
   create()
@@ -443,8 +444,15 @@ function startImport(seed: { kind: 'sub2api' | 'new_api'; name: string; url: str
     addLine()
     Object.assign(pool.lines[0], { name: seed.name || 'Key #1', api_key: seed.key, initial_models: [...seed.models] })
   }
-  if (panel.value) panel.value.open = true
-  void nextTick(() => panel.value?.querySelector('form')?.scrollIntoView?.({block: 'start'}))
+  if (props.importOnly) {
+    error.value = ''
+    notice.value = ''
+    void loadGroups()
+  } else if (panel.value instanceof HTMLDetailsElement) {
+    const details = panel.value
+    details.open = true
+    void nextTick(() => details.querySelector('form')?.scrollIntoView?.({block: 'start'}))
+  }
   return true
 }
 defineExpose({ startImport })
@@ -748,7 +756,7 @@ async function save() { if (!draft.value || duplicateDraft.value || busy.value |
     cancelDraft();
     notice.value = t('upstreamPools.saved');
     emit('changed')
-    await load();
+    if (!props.importOnly) await load();
 }
 catch (e) {
     error.value = String(e);

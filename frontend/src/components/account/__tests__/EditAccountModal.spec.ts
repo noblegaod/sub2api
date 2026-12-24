@@ -4721,6 +4721,51 @@ describe('EditAccountModal ollama_cloud regressions', () => {
     wrapper.unmount()
   })
 
+  it('assigns refresh ownership to CPR only when selected on the OAuth account', async () => {
+    const account = buildOpenAIOAuthParentAccount()
+    updateAccountMock.mockReset()
+    updateAccountMock.mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockResolvedValue({ has_risk: false })
+    const wrapper = mount(EditAccountModal, {
+      props: { show: true, account, proxies: [], groups: [] },
+      global: { stubs: {
+        BaseDialog: BaseDialogStub, Select: SelectStub, Icon: true, ProxySelector: true,
+        GroupSelector: GroupSelectorStub, ModelWhitelistSelector: ModelWhitelistSelectorStub,
+        SIWCAccountSettings: true, OpenAIAuthConnections: true
+      } }
+    })
+    const checkbox = wrapper.get('[data-testid="edit-openai-cpr-refresh-owner"]')
+    expect((checkbox.element as HTMLInputElement).checked).toBe(false)
+    await checkbox.setValue(true)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra?.openai_cpr_refresh_owner).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('clears CPR session headers when changing the upstream endpoint', async () => {
+    const account = {
+      ...buildAccount(),
+      platform: 'openai',
+      type: 'apikey',
+      credentials: { base_url: 'https://cpr.example.test/v1', api_key: 'fixture' },
+      extra: { openai_cpr_session_headers: true }
+    } as any
+    updateAccountMock.mockReset()
+    checkMixedChannelRiskMock.mockResolvedValue({ has_risk: false })
+    updateAccountMock.mockResolvedValue(account)
+    const wrapper = mountModal(account)
+    const toggle = wrapper.get('[data-testid="edit-openai-cpr-session-headers"]')
+    expect((toggle.element as HTMLInputElement).checked).toBe(true)
+    await wrapper.get('input[placeholder="https://api.openai.com"]').setValue('https://other.example.test/v1')
+    expect((toggle.element as HTMLInputElement).checked).toBe(false)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra).not.toHaveProperty('openai_cpr_session_headers')
+    wrapper.unmount()
+  })
+
   it('loads, toggles, and clears openai_ignore_default_service_tier_downgrade on OpenAI API key accounts', async () => {
     const account = {
       ...buildAccount(),

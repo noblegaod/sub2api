@@ -9,6 +9,8 @@ import (
 type AdminHandlers struct {
 	RequestCapture         *admin.RequestCaptureHandler
 	AccountOps             *admin.AccountOpsHandler
+	AccountLifecycle       *admin.AccountLifecycleHandler
+	AccountMonitor         *admin.AccountMonitorHandler
 	OpenAIRelogin          *admin.OpenAIReloginHandler
 	AccountTokenGuardV2    *admin.AccountTokenGuardV2Handler
 	Dashboard              *admin.DashboardHandler

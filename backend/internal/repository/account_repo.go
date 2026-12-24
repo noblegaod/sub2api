@@ -798,7 +798,7 @@ func (r *accountRepository) updateLockedAccount(
 	if !preserveErrorScheduling && (!accounttimer.PreserveSchedulable(ctx) || account.Status == service.StatusError) {
 		builder.SetSchedulable(schedulable)
 	}
-	if account.IsGateway() {
+	if account.IsGateway() || account.CPRManagesOAuth() {
 		builder.SetSchedulable(false)
 	}
 
@@ -1457,7 +1457,7 @@ func (r *accountRepository) ApplyOpenAIOAuthReauth(
 	}
 	result, err := r.sql.ExecContext(ctx, `
 		WITH locked_task AS (
-		SELECT task.id, task.account_id
+		SELECT task.id, task.account_id, task.oauth_profile
 		FROM openai_oauth_reauth_tasks AS task
 		WHERE task.id = $9
 			AND task.account_id = $3
@@ -1483,6 +1483,7 @@ func (r *accountRepository) ApplyOpenAIOAuthReauth(
 		FROM locked_task
 		WHERE a.id = $3
 			AND a.id = locked_task.account_id
+			AND (locked_task.oauth_profile IN ('excel','siwc') OR (a.extra->>'openai_cpr_refresh_owner') IS DISTINCT FROM 'true')
 			AND deleted_at IS NULL
 			AND platform = $6
 			AND type = $7

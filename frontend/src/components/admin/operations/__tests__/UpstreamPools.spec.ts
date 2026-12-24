@@ -108,12 +108,14 @@ describe('upstream pools', () => {
     expect(post.mock.calls[0][1]).toMatchObject({ scheduling: { window_minutes: 10, min_samples: 5, max_ttft_ms: 15000 }, lines: [{ model_routes: [{ model: 'mapped-model', protocol: 'chat_completions', pricing: 'per_token', currency: 'CNY', input_per_million: 0, output_per_million: 2 }, { model: 'other-model', protocol: 'responses', pricing: 'inherit' }] }] })
     wrapper.unmount()
   })
-  it('moves gateway input into a new draft without publishing a secret to the route', async () => {
+  it.each([false, true])('moves gateway input into a private draft (importOnly=%s)', async (importOnly) => {
     post.mockClear()
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: UpstreamPools }, { path: '/admin/account-quality', component: UpstreamPools }, { path: '/admin/channel-config', component: UpstreamPools }] })
     await router.push('/')
     await router.isReady()
-    const wrapper = mount(UpstreamPools, { global: { plugins: [router] } })
+    const wrapper = mount(UpstreamPools, { props: { importOnly }, global: { plugins: [router], stubs: { teleport: true, transition: true } } })
+    expect(wrapper.find('[data-testid="upstream-pools"]').exists()).toBe(!importOnly)
+    expect(wrapper.find('form').exists()).toBe(false)
     expect(wrapper.vm.startImport({ kind: 'new_api', url: 'https://example.test', name: 'Draft', key: 'secret-value', concurrency: 400, groups: [7], models: ['gpt-6.3-astra'] })).toBe(true)
     await flushPromises()
     const form = wrapper.get('form')
@@ -122,6 +124,12 @@ describe('upstream pools', () => {
     expect(form.text()).not.toContain('secret-value')
     expect(router.currentRoute.value.fullPath).toBe('/')
     expect(post).not.toHaveBeenCalled()
+    if (importOnly) {
+      expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+      expect(wrapper.text()).not.toContain(messages.upstreamAccountsAndSharedConcurrency)
+      await form.findAll('button').find(b => b.text() === messages.cancel)!.trigger('click')
+      expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    }
     wrapper.unmount()
   })
   it('uses operation channel bindings and shows scoped schedule evidence', async () => {

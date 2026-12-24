@@ -136,6 +136,22 @@ describe('AccountTestModal', () => {
     expect(wrapper.find('[data-testid="upstream-evidence"]').exists()).toBe(false)
   })
 
+  it('uses the CPR catalog without posting a synthetic user or generation', async () => {
+    const account = { ...buildAccount(), type: 'apikey', extra: { openai_cpr_user_routing: true, openai_cpr_session_headers: true } }
+    const wrapper = mount(AccountTestModal, {
+      props: { show: false, account },
+      global: { stubs: { BaseDialog: BaseDialogStub, Select: SelectStub, TextArea: TextAreaStub, Icon: true } }
+    })
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+    expect(getAvailableModelsMock).not.toHaveBeenCalled()
+    await (wrapper.vm as any).startTest()
+    expect(global.fetch).toHaveBeenCalledTimes(1)
+    const [, options] = (global.fetch as any).mock.calls[0]
+    expect(JSON.parse(options.body)).toEqual({ mode: 'cpr_catalog', model_id: '', prompt: '' })
+    wrapper.unmount()
+  })
+
   it('posts compact mode for OpenAI compact probe', async () => {
     const wrapper = mount(AccountTestModal, {
       props: {

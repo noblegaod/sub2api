@@ -535,6 +535,12 @@ func (s *AccountTokenGuardV2Service) runProbe(ctx context.Context, record Accoun
 		completion.BlockedReason = completion.ProbeDetail
 		return s.completeProbe(ctx, record.AccountID, owner, completion)
 	}
+	if account.CPRManagesOAuth() {
+		completion.ProbeState = AccountTokenGuardV2ProbePending
+		completion.ProbeDetail = "OAuth credentials are managed by CPR"
+		completion.BlockedReason = completion.ProbeDetail
+		return s.completeProbe(ctx, record.AccountID, owner, completion)
+	}
 	probeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	state, detail := s.probeAccount(probeCtx, account)
 	cancel()

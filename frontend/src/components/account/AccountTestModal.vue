@@ -54,7 +54,8 @@
         </span>
       </div>
 
-      <div class="space-y-1.5">
+      <p v-if="isCPR" class="text-sm text-gray-600 dark:text-gray-300">{{ t('admin.accounts.openai.cprProbe') }}</p>
+      <div v-else class="space-y-1.5">
         <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
           {{ t('admin.accounts.selectTestModel') }}
         </label>
@@ -68,7 +69,7 @@
         />
       </div>
 
-      <div v-if="isOpenAIAccount" class="space-y-1.5">
+      <div v-if="isOpenAIAccount && !isCPR" class="space-y-1.5">
         <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
           {{ t('admin.accounts.openai.testMode') }}
         </label>
@@ -190,7 +191,7 @@
       </Teleport>
 
       <!-- Test Info -->
-      <div class="flex items-center justify-between px-1 text-xs text-gray-500 dark:text-gray-400">
+      <div v-if="!isCPR" class="flex items-center justify-between px-1 text-xs text-gray-500 dark:text-gray-400">
         <div class="flex items-center gap-3">
           <span class="flex items-center gap-1">
             <Icon name="grid" size="sm" :stroke-width="2" />
@@ -218,10 +219,10 @@
         </button>
         <button
           @click="startTest"
-          :disabled="status === 'connecting' || !selectedModelId"
+          :disabled="!canTest"
           :class="[
             'flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-all',
-            status === 'connecting' || !selectedModelId
+            !canTest
               ? 'cursor-not-allowed bg-primary-400 text-white'
               : status === 'success'
                 ? 'bg-green-500 text-white hover:bg-green-600'
@@ -315,6 +316,9 @@ let abortController: AbortController | null = null
 const generatedImages = ref<PreviewImage[]>([])
 const testMode = ref<'default' | 'compact' | 'bps_tools'>('default')
 const isOpenAIAccount = computed(() => props.account?.platform === 'openai')
+const isCPR = computed(() => isOpenAIAccount.value && props.account?.type === 'apikey' &&
+  props.account.extra?.openai_cpr_session_headers === true && props.account.extra?.openai_cpr_user_routing === true)
+const canTest = computed(() => status.value !== 'connecting' && (isCPR.value || !!selectedModelId.value))
 // Managed accounts authorize BPS through authorization connections and never
 // receive the legacy Excel grant this marker waits for.
 const legacyBPSAuthorizationPending = computed(() =>
@@ -368,6 +372,14 @@ watch(
       testPrompt.value = ''
       testMode.value = 'default'
       resetState()
+      if (isCPR.value) {
+        ++modelLoadGeneration
+        loadingModels.value = false
+        modelLoadError.value = ''
+        modelAuthError.value = false
+        selectedModelId.value = ''
+        return
+      }
       await loadAvailableModels()
     } else {
       ++modelLoadGeneration
@@ -464,7 +476,7 @@ const scrollToBottom = async () => {
 }
 
 const startTest = async () => {
-  if (!props.account || !selectedModelId.value) return
+  if (!props.account || !canTest.value) return
 
   abortStream()
   resetState()
@@ -492,7 +504,7 @@ const startTest = async () => {
       body: JSON.stringify({
         model_id: selectedModelId.value,
         prompt: supportsImageTest.value ? testPrompt.value.trim() : '',
-        mode: isOpenAIAccount.value ? testMode.value : 'default'
+        mode: isCPR.value ? 'cpr_catalog' : isOpenAIAccount.value ? testMode.value : 'default'
       }),
       signal: controller.signal
     })
@@ -594,6 +606,7 @@ const handleEvent = (event: {
         streamingContent.value = ''
       }
       if (event.success) {
+        if (isCPR.value) addLine(t('admin.accounts.openai.cprProbeSuccess'), 'text-green-300')
         status.value = 'success'
       } else {
         status.value = 'error'

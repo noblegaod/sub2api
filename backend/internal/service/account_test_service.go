@@ -485,6 +485,22 @@ func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int
 			return s.sendErrorAndEnd(c, "Independent test target route is unavailable")
 		}
 	}
+	if mode == "cpr_catalog" {
+		if !account.UsesCPRUserRouting() || s.openaiGatewayService == nil {
+			return s.sendErrorAndEnd(c, "CPR catalog check requires a dedicated CPR channel")
+		}
+		// 管理员没有业务用户身份。实时验证目录访问，不建会话，也不据此解除限流。
+		c.Request = c.Request.WithContext(context.WithValue(ctx, gatewayAccountTestKey{}, true))
+		catalog, err := s.openaiGatewayService.fetchNativeOpenAIModelsListWithPolicy(c.Request.Context(), account, openAIModelsReadWhitelist)
+		if err != nil {
+			return s.sendErrorAndEnd(c, "CPR model catalog request failed. Check the Base URL and Client Key.")
+		}
+		if len(gjson.GetBytes(catalog.Body, "data").Array()) == 0 {
+			return s.sendErrorAndEnd(c, "CPR returned an empty model catalog")
+		}
+		s.sendEvent(c, TestEvent{Type: "test_complete", Success: true})
+		return nil
+	}
 	// The admin URL is not an inference capability. Select the same durable
 	// registration as Responses before inspecting protocol flags or credentials.
 	// Unsupported managed modes must fail closed instead of probing the parent.
@@ -1079,6 +1095,9 @@ func (s *AccountTestService) testBedrockAccountConnection(c *gin.Context, ctx co
 
 // testOpenAIAccountConnection tests an OpenAI account's connection
 func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account *Account, modelID string, prompt string, mode string) error {
+	if account.UsesCPRUserRouting() {
+		return s.sendErrorAndEnd(c, "CPR model requests require a Sub2API user. Use the catalog check for connectivity.")
+	}
 	recordQualityBatchRoute(c, account, modelID, "openai:account")
 	ctx := c.Request.Context()
 	mode = normalizeAccountTestMode(mode)

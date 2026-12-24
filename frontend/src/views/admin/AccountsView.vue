@@ -2,7 +2,6 @@
   <AppLayout>
     <TablePageLayout>
       <template #filters>
-        <UpstreamPools v-if="authStore.isAdmin" :user-id="authStore.user?.id" ref="upstreamPools" @changed="reload" />
         <div ref="whitelistBatchStatusTarget" />
         <div class="flex flex-wrap-reverse items-start justify-between gap-3">
           <AccountTableFilters
@@ -325,6 +324,13 @@
                   :plan-type="getAccountPlanType(row)"
                   :privacy-mode="row.extra?.privacy_mode || row.parent_privacy_mode"
                   :subscription-expires-at="row.credentials?.subscription_expires_at || row.parent_subscription_expires_at" />
+                <span v-if="row.platform === 'openai' && row.type === 'apikey' && row.extra?.openai_cpr_session_headers"
+                  class="rounded bg-primary-50 px-1.5 py-0.5 text-xs font-medium text-primary-700 dark:bg-primary-900/30 dark:text-primary-300"
+                  :title="t(row.extra.openai_cpr_user_routing ? 'admin.accounts.openai.cprUserRouting' : 'admin.accounts.openai.cprSessionHeadersDesc')"
+                >CPR</span>
+                <span v-if="row.platform === 'openai' && row.type === 'oauth' && row.extra?.openai_cpr_refresh_owner === true"
+                  class="rounded bg-amber-50 px-1.5 py-0.5 text-xs text-amber-800 dark:bg-amber-900/30 dark:text-amber-200"
+                >{{ t('admin.accounts.openai.cprRefreshOwner') }}</span>
                 <span
                   v-if="getAntigravityTierLabel(row)"
                   :class="['inline-block rounded px-1.5 py-0.5 text-[10px] font-medium', getAntigravityTierClass(row)]"
@@ -545,13 +551,15 @@
     </TablePageLayout>
     <NewAPIUpstreamConfigDialog v-if="authStore.isAdmin" :show="newAPIConfigAccount !== null" :account="newAPIConfigAccount" @close="newAPIConfigAccount = null" @saved="reload" />
     <CreateAccountModal :show="showCreate" :proxies="proxies" :proxies-loading="proxiesLoading" :proxies-load-error="proxiesLoadError" :groups="groups" @retry-proxies="retryProxyCatalog" @close="showCreate = false" @created="handleAccountsCreated" @start-pool="startPoolImport" />
+    <UpstreamPools v-if="authStore.isAdmin" ref="upstreamPools" import-only @changed="handlePoolCreated" />
     <EditAccountModal :show="showEdit" :account="edAcc" :proxies="proxies" :proxies-loading="proxiesLoading" :proxies-load-error="proxiesLoadError" :groups="groups" @retry-proxies="retryProxyCatalog" @close="showEdit = false" @updated="handleAccountUpdated" />
     <ReAuthAccountModal :show="showReAuth" :account="reAuthAcc" @close="closeReAuthModal" @reauthorized="handleAccountUpdated" />
     <AccountTestModal :show="showTest" :account="testingAcc" @close="closeTestModal" @tested="reload" />
     <AccountStatsModal :show="showStats" :account="statsAcc" @close="closeStatsModal" />
     <IQTestModal :show="showIQTest" :account="iqTestingAcc" :accounts="accounts" @close="closeIQTestModal" />
     <ScheduledTestsPanel :show="showSchedulePanel" :account-id="scheduleAcc?.id ?? null" :model-options="scheduleModelOptions" @close="closeSchedulePanel" />
-    <AccountActionMenu :show="menu.show" :account="menu.acc" :anchor-rect="menu.anchorRect" @close="menu.show = false" @test="handleTest" @stats="handleViewStats" @schedule="handleSchedule" @iq-test="handleIQTest" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" />
+    <AccountLifecycleDetailModal v-if="lifecycleAccountId" :show="true" :account-id="lifecycleAccountId" @close="lifecycleAccountId = null" />
+    <AccountActionMenu :can-view-lifecycle="authStore.isAdmin" :show="menu.show" :account="menu.acc" :anchor-rect="menu.anchorRect" @close="menu.show = false" @test="handleTest" @stats="handleViewStats" @lifecycle="lifecycleAccountId = $event.id" @schedule="handleSchedule" @iq-test="handleIQTest" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" />
     <SyncFromCrsModal v-if="authStore.isAdmin" :show="showSync" @close="showSync = false" @synced="reload" />
     <ImportDataModal :show="showImportData" @close="showImportData = false" @imported="handleDataImported" />
     <BulkEditAccountModal
@@ -572,8 +580,15 @@
     <TempUnschedStatusModal :show="showTempUnsched" :account="tempUnschedAcc" @close="showTempUnsched = false" @reset="handleTempUnschedReset" />
     <ConfirmDialog :show="showDeleteDialog" :title="t('admin.accounts.deleteAccount')" :message="t('admin.accounts.deleteConfirm', { name: deletingAcc?.name })" :confirm-text="t('common.delete')" :cancel-text="t('common.cancel')" :danger="true" @confirm="confirmDelete" @cancel="showDeleteDialog = false" />
     <ConfirmDialog :show="showCreateShadowDialog" :title="t('admin.accounts.createSparkShadow')" :message="t('admin.accounts.createSparkShadowConfirm', { name: creatingShadowAcc?.name })" @confirm="confirmCreateSparkShadow" @cancel="showCreateShadowDialog = false" />
-    <ConfirmDialog :show="showExportDataDialog" :title="t('admin.accounts.dataExport')" :message="t('admin.accounts.dataExportConfirmMessage')" :confirm-text="t('admin.accounts.dataExportConfirm')" :cancel-text="t('common.cancel')" @confirm="handleExportData" @cancel="showExportDataDialog = false">
-      <label v-if="authStore.isAdmin" class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+    <ConfirmDialog :show="showExportDataDialog" :title="t('admin.accounts.dataExport')" :message="t(cprExport === 'cpr-accounts' ? 'admin.accounts.cprAccountsHint' : cprExport ? 'admin.accounts.cprConfigHint' : 'admin.accounts.dataExportConfirmMessage')" :confirm-text="t('admin.accounts.dataExportConfirm')" :cancel-text="t('common.cancel')" @confirm="handleExportData" @cancel="showExportDataDialog = false">
+      <label v-if="authStore.isAdmin" class="mb-3 flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+        <select v-model="cprExport" class="input" :aria-label="t('admin.accounts.dataExport')">
+          <option value="">{{ t('admin.accounts.dataExport') }}</option>
+          <option value="cpr-accounts" :disabled="!selIds.length || selIds.length > 200">{{ t('admin.accounts.cprAccounts') }}</option>
+          <option value="cpr" :disabled="!selIds.length || selIds.length > 200">{{ t('admin.accounts.cprConfig') }}</option>
+        </select>
+      </label>
+      <label v-if="authStore.isAdmin && !cprExport" class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
         <input type="checkbox" class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500" v-model="includeProxyOnExport" />
         <span>{{ t('admin.accounts.dataExportIncludeProxies') }}</span>
       </label>
@@ -616,6 +631,7 @@ import AccountTableActions from '@/components/admin/account/AccountTableActions.
 import AccountTableFilters from '@/components/admin/account/AccountTableFilters.vue'
 import AccountBulkActionsBar from '@/components/admin/account/AccountBulkActionsBar.vue'
 import BulkExport2FADialog from '@/components/admin/account/BulkExport2FADialog.vue'
+import AccountLifecycleDetailModal from '@/components/account/AccountLifecycleDetailModal.vue'
 import AccountActionMenu from '@/components/admin/account/AccountActionMenu.vue'
 import ImportDataModal from '@/components/admin/account/ImportDataModal.vue'
 import ReAuthAccountModal from '@/components/admin/account/ReAuthAccountModal.vue'
@@ -734,6 +750,7 @@ const showSync = ref(false)
 const showImportData = ref(false)
 const export2faIds = ref<number[]>([])
 const showExportDataDialog = ref(false)
+const cprExport = ref<'' | 'cpr' | 'cpr-accounts'>('')
 const includeProxyOnExport = ref(true)
 const showBulkEdit = ref(false)
 const bulkEditFromFilters = ref(false)
@@ -790,6 +807,11 @@ watch([showCreate, showEdit, showBulkEdit], (open: boolean[], wasOpen: boolean[]
 const upstreamPools = ref<InstanceType<typeof UpstreamPools> | null>(null)
 function startPoolImport(seed: Parameters<InstanceType<typeof UpstreamPools>['startImport']>[0]) {
   if (upstreamPools.value?.startImport(seed)) showCreate.value = false
+}
+
+function handlePoolCreated() {
+  appStore.showSuccess(t('upstreamPools.saved'))
+  void reload()
 }
 
 const handleAccountsCreated = (): void => {
@@ -2826,6 +2848,7 @@ const formatExportTimestamp = () => {
   return `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}${pad2(now.getHours())}${pad2(now.getMinutes())}${pad2(now.getSeconds())}`
 }
 const openExportDataDialog = () => {
+  cprExport.value = ''
   includeProxyOnExport.value = true
   showExportDataDialog.value = true
 }
@@ -2833,17 +2856,27 @@ const handleExportData = async () => {
   if (exportingData.value) return
   exportingData.value = true
   try {
-    const dataPayload = await accountExportStepUp.run(() => adminAPI.accounts.exportData(
-      selIds.value.length > 0
-        ? { ids: selIds.value, includeProxies: authStore.isAdmin && includeProxyOnExport.value }
-        : {
-            includeProxies: authStore.isAdmin && includeProxyOnExport.value,
-            filters: buildAccountQueryFilters()
-          }
-    ))
+    const format = cprExport.value
+    const ids = [...selIds.value]
+    const dataPayload = format
+      ? await accountExportStepUp.run(() => adminAPI.accounts.exportCPRConfig(ids, format))
+      : await accountExportStepUp.run(() => adminAPI.accounts.exportData(
+          ids.length > 0
+            ? { ids, includeProxies: authStore.isAdmin && includeProxyOnExport.value }
+            : {
+                includeProxies: authStore.isAdmin && includeProxyOnExport.value,
+                filters: buildAccountQueryFilters()
+              }
+        ))
     const timestamp = formatExportTimestamp()
-    const filename = `sub2api-account-${timestamp}.json`
-    const blob = new Blob([JSON.stringify(dataPayload, null, 2)], { type: 'application/json' })
+    const expectedType = format === 'cpr-accounts' ? 'sub2api-cpr-accounts' : 'sub2api-cpr-config'
+    if (format && (dataPayload.type !== expectedType || dataPayload.version !== 1 ||
+        !('entries' in dataPayload) || !Array.isArray(dataPayload.entries) || dataPayload.entries.length !== ids.length)) {
+      throw new Error(t('admin.accounts.cprConfigInvalid'))
+    }
+    const filename = `sub2api-${format || 'account'}-${timestamp}.json`
+    const payload = format ? { ...dataPayload, source: location.host } : dataPayload
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
@@ -2852,7 +2885,7 @@ const handleExportData = async () => {
     URL.revokeObjectURL(url)
     // spark 影子账号被后端排除出备份(其凭据透传母账号、调度配置不可经凭据型导入重建);
     // 跳过非零时明确提示用户,避免「下载成功但少了账号」的静默丢失。
-    if (dataPayload.skipped_shadows && dataPayload.skipped_shadows > 0) {
+    if ('skipped_shadows' in dataPayload && dataPayload.skipped_shadows && dataPayload.skipped_shadows > 0) {
       appStore.showWarning(t('admin.accounts.dataExportedSkippedShadows', { count: dataPayload.skipped_shadows }))
     } else {
       appStore.showSuccess(t('admin.accounts.dataExported'))
@@ -2885,6 +2918,7 @@ const handleTest = async (a: AccountListItem) => {
   testingAcc.value = account
   showTest.value = true
 }
+const lifecycleAccountId = ref<number | null>(null)
 const handleViewStats = async (a: AccountListItem) => {
   const account = await loadAccountDetails(a)
   if (!account) return

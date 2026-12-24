@@ -1031,3 +1031,24 @@ func TestForceOpenAIPrivacy_SkipsShadow(t *testing.T) {
 	shadow := &Account{ID: 2, Platform: PlatformOpenAI, Type: AccountTypeOAuth, ParentAccountID: &pid}
 	require.Equal(t, "", svc.ForceOpenAIPrivacy(context.Background(), shadow), "影子隐私设置应跳过")
 }
+
+type lifecycleDeleteFailureRepo struct{ *sparkShadowRepoStub }
+
+func (r *lifecycleDeleteFailureRepo) Delete(context.Context, int64) error { return context.Canceled }
+
+func TestAccountLifecycleFailedDeleteKeepsActiveSnapshot(t *testing.T) {
+	ctx := context.Background()
+	repo := &lifecycleDeleteFailureRepo{newSparkShadowRepoStub()}
+	account := &Account{Name: "lifecycle-delete", Platform: PlatformOpenAI}
+	require.NoError(t, repo.Create(ctx, account))
+	snapshots := newStubAccountLifecycleRepo()
+	lifecycle := NewAccountLifecycleService(snapshots, nil)
+	lifecycle.start(false)
+	admin := &adminServiceImpl{accountRepo: repo, lifecycleService: lifecycle}
+	err := admin.DeleteAccount(ctx, account.ID)
+	lifecycle.Stop()
+	require.ErrorIs(t, err, context.Canceled)
+	require.Len(t, snapshots.snapshots, 1)
+	require.False(t, snapshots.snapshots[0].archived)
+	require.Empty(t, snapshots.events)
+}

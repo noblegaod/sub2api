@@ -88,6 +88,18 @@ func RegisterAdminRoutes(
 
 		// 账号管理
 		registerAccountRoutes(admin, h, stepUpAuth)
+		registerAccountLifecycleRoutes(admin, h)
+		if monitor := h.Admin.AccountMonitor; monitor != nil {
+			group := admin.Group("/account-monitor", middleware.AdminOnly())
+			group.GET("/dashboard", monitor.Dashboard)
+			group.GET("/live", monitor.Live)
+			group.GET("/analysis", monitor.Analysis)
+			group.GET("/settings", monitor.Settings)
+			group.GET("/history/:id", monitor.History)
+			group.GET("/report", monitor.Report)
+			group.PUT("/settings", gin.HandlerFunc(stepUpAuth), monitor.Save)
+			group.POST("/jobs", gin.HandlerFunc(stepUpAuth), monitor.Jobs)
+		}
 
 		// 公告管理
 		registerAnnouncementRoutes(admin, h)
@@ -463,6 +475,17 @@ func registerGroupRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 		groups.PUT("/:id/user-denied-models", h.Admin.Group.BatchSetGroupUserDeniedModels)
 		groups.DELETE("/:id/user-denied-models", h.Admin.Group.ClearGroupUserDeniedModels)
 		groups.GET("/:id/api-keys", h.Admin.Group.GetGroupAPIKeys)
+	}
+}
+
+func registerAccountLifecycleRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
+	if lifecycle := h.Admin.AccountLifecycle; lifecycle != nil {
+		group := admin.Group("/account-lifecycle", middleware.AdminOnly())
+		group.GET("", lifecycle.List)
+		group.POST("/sync", lifecycle.TriggerSync)
+		group.GET("/:id", lifecycle.GetDetail)
+		group.GET("/:id/events", lifecycle.ListEvents)
+		group.PATCH("/:id/profile", lifecycle.UpdateProfile)
 	}
 }
 

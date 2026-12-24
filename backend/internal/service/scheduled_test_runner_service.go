@@ -35,8 +35,9 @@ type ScheduledTestRunnerService struct {
 	judgeQuality   func(context.Context, int64, *PelicanTestConfig, string) *QualityJudgment
 	runPelican     func(context.Context, int64, string, *PelicanTestConfig) (*ScheduledTestResult, error)
 	// groupTests runs the Pelican group tests on the same tick; nil disables them.
-	groupTests   *PelicanGroupTestService
-	candyMonitor *ChannelMonitorV2CandyService
+	groupTests     *PelicanGroupTestService
+	candyMonitor   *ChannelMonitorV2CandyService
+	accountMonitor *AccountMonitorService
 
 	qualityTrigger *quality5xxTrigger
 	triggerCancel  context.CancelFunc
@@ -163,6 +164,10 @@ func (s *ScheduledTestRunnerService) runDuePlans() {
 	s.groupTests.Cleanup(ctx, now)
 	// Group tests run beside the account plans rather than after them.
 	var groupRuns sync.WaitGroup
+	if s.accountMonitor != nil {
+		groupRuns.Add(1)
+		go func() { defer groupRuns.Done(); s.accountMonitor.Tick(ctx) }()
+	}
 	groupRuns.Add(3)
 	go func() { defer groupRuns.Done(); s.runDomesticRouteProbes(ctx) }()
 	go func() { defer groupRuns.Done(); s.candyMonitor.RunDue(ctx, now) }()

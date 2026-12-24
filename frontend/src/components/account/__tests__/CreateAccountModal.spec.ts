@@ -2673,6 +2673,59 @@ describe('CreateAccountModal OpenAI ignore default service_tier downgrade', () =
     )
   })
 
+  it('creates a CPR channel with user routing and never reuses its key on a regular endpoint', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'OpenAI')
+    await wrapper.get('[data-testid="openai-cpr"]').trigger('click')
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('CPR')
+    const credential = 'form#create-account-form input[type="password"]'
+    await wrapper.get(credential).setValue('fixture')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock).not.toHaveBeenCalled()
+    await selectButtonByText(wrapper, 'API Key')
+    expect((wrapper.get(credential).element as HTMLInputElement).value).toBe('')
+    await wrapper.get('[data-testid="openai-cpr"]').trigger('click')
+    await wrapper.get('input[placeholder="https://cpr.example.com/v1"]').setValue('https://cpr.example.test/v1')
+    await wrapper.get(credential).setValue('fixture')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid="select-pricing-groups"]').trigger('click')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock.mock.calls[0]?.[0]).toMatchObject({
+      platform: 'openai', type: 'apikey',
+      credentials: { base_url: 'https://cpr.example.test/v1' },
+      upstream_billing_probe_enabled: false,
+      upstream_billing_group_sync_enabled: false,
+      group_ids: [1, 2],
+      extra: {
+        openai_cpr_session_headers: true, openai_cpr_user_routing: true,
+        openai_responses_mode: 'force_responses', openai_apikey_responses_websockets_v2_mode: 'http_bridge'
+      }
+    })
+    wrapper.unmount()
+  })
+
+  it('opts into CPR session headers only for an explicitly selected custom endpoint', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'OpenAI')
+    await selectButtonByText(wrapper, 'API Key')
+    const selector = '[data-testid="create-openai-cpr-session-headers"]'
+    expect(wrapper.find(selector).exists()).toBe(false)
+    const endpoint = wrapper.get('input[placeholder="https://api.openai.com"]')
+    await endpoint.setValue('https://cpr.example.test/v1')
+    expect((wrapper.get(selector).element as HTMLInputElement).checked).toBe(false)
+    await wrapper.get(selector).setValue(true)
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('CPR')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('fixture')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock.mock.calls[0]?.[0]?.extra?.openai_cpr_session_headers).toBe(true)
+    wrapper.unmount()
+  })
+
   it('shows custom Base URL hint and submits openai_ignore_default_service_tier_downgrade when enabled', async () => {
     const wrapper = mountModal()
     await selectButtonByText(wrapper, 'OpenAI')

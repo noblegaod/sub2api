@@ -302,6 +302,13 @@ func accountLoadPreferenceRate(account *Account, loadRate int) int {
 	return int(math.Round(float64(max(0, loadRate)) / weight))
 }
 
+const OpenAICPRRefreshOwnerKey = "openai_cpr_refresh_owner"
+
+// 交接给 CPR 后保留原账号以便核对，但不再借用、调度或轮换这套凭据。
+func (a *Account) CPRManagesOAuth() bool {
+	return a != nil && a.IsOpenAIOAuth() && a.Extra[OpenAICPRRefreshOwnerKey] == true
+}
+
 func (a *Account) IsSchedulable() bool {
 	if a.ValidateInitialProxy() != nil {
 		return false
@@ -311,7 +318,7 @@ func (a *Account) IsSchedulable() bool {
 	if a.IsGateway() || a.Platform == PlatformGateway {
 		return false
 	}
-	if !a.IsActive() || !a.Schedulable || a.PerformancePaused || HasUpstreamCostGuardHold(a.Extra) {
+	if !a.IsActive() || !a.Schedulable || a.CPRManagesOAuth() || a.PerformancePaused || HasUpstreamCostGuardHold(a.Extra) {
 		return false
 	}
 	now := time.Now()
@@ -346,7 +353,7 @@ func (a *Account) IsSchedulable() bool {
 // 手动 Schedulable 开关:spark 影子拥有独立 spark 配额窗口,母账号 global 429(走 RateLimitResetAt)
 // 不应连坐 spark(否则重新耦合影子架构本应解耦的两条 429 道)。nil receiver 返回 false。
 func (a *Account) IsCredentialUsableForShadow() bool {
-	if a == nil || !a.IsActive() {
+	if a == nil || !a.IsActive() || a.CPRManagesOAuth() {
 		return false
 	}
 	now := time.Now()
@@ -2945,6 +2952,9 @@ func normalizeOpenAIWSIngressDefaultMode(mode string) string {
 // 3. 兼容 enabled 旧字段（bool）
 // 4. defaultMode（非法时回退 ctx_pool）
 func (a *Account) ResolveOpenAIResponsesWebSocketV2Mode(defaultMode string) string {
+	if a.UsesCPRUserRouting() {
+		return OpenAIWSIngressModeHTTPBridge
+	}
 	if a.HasManagedOpenAIConnections() {
 		return OpenAIWSIngressModeOff
 	}
@@ -3024,7 +3034,7 @@ func (a *Account) ResolveOpenAIResponsesWebSocketV2Mode(defaultMode string) stri
 // IsOpenAIWSForceHTTPEnabled 返回账号级"强制 HTTP"开关。
 // 字段：accounts.extra.openai_ws_force_http。
 func (a *Account) IsOpenAIWSForceHTTPEnabled() bool {
-	if a.IsCopilotSDKEnabled() || a.isExcelBPSAllModelsEnabled() {
+	if a.IsCopilotSDKEnabled() || a.isExcelBPSAllModelsEnabled() || a.UsesCPRUserRouting() {
 		return true
 	}
 	if a == nil || !a.IsOpenAI() || a.Extra == nil {

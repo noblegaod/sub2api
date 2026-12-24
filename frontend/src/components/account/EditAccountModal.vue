@@ -83,6 +83,16 @@
         <p class="input-hint">{{ t('admin.accounts.notesHint') }}</p>
       </div>
 
+      <label v-if="editingAccount.platform === 'openai' && editingAccount.type === 'oauth' && !isSparkShadow &&
+        (cprRefreshOwner || (openaiProxySupported && !siwcEnabled && !editingAccount.extra?.openai_connections_managed))"
+        class="flex items-start gap-2 rounded-lg bg-gray-50 p-3 dark:bg-dark-800">
+        <input v-model="cprRefreshOwner" type="checkbox" data-testid="edit-openai-cpr-refresh-owner" class="mt-1 rounded border-gray-300 text-primary-600" />
+        <span>
+          <span class="input-label mb-0">{{ t('admin.accounts.openai.cprRefreshOwner') }}</span>
+          <span class="mt-1 block text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.openai.cprRefreshHelp') }}</span>
+        </span>
+      </label>
+
       <OpenAIAuthConnections v-if="editingAccount.platform === 'openai' && editingAccount.type === 'oauth' && !isSparkShadow"
         :account-id="editingAccount.id" :account-type="editingAccount.type" :active="show" />
 
@@ -623,7 +633,7 @@
         </div>
 
         <!-- Pool Mode Section -->
-        <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
+        <div v-if="!openAICPRUserRouting" class="border-t border-gray-200 pt-4 dark:border-dark-600">
           <div class="mb-3 flex items-center justify-between">
             <div>
               <label class="input-label mb-0">{{ t('admin.accounts.poolMode') }}</label>
@@ -2597,7 +2607,7 @@
 
       <!-- OpenAI WS Mode 三态（off/ctx_pool/passthrough） -->
       <div
-        v-if="editingAccount?.platform === 'openai' && (editingAccount?.type === 'oauth' || editingAccount?.type === 'setup-token' || editingAccount?.type === 'apikey')"
+        v-if="!openAICPRUserRouting && editingAccount?.platform === 'openai' && (editingAccount?.type === 'oauth' || editingAccount?.type === 'setup-token' || editingAccount?.type === 'apikey')"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div class="flex items-center justify-between">
@@ -2647,11 +2657,13 @@
           </div>
           <div class="w-56">
             <Select
+              v-if="!openAICPRUserRouting"
               v-model="openAIResponsesMode"
               :options="openAIResponsesModeOptions"
               :disabled="!openAITextGenerationCapabilityEnabled"
               data-testid="openai-responses-mode-select"
             />
+            <span v-else class="text-sm font-medium">Responses · HTTP/SSE</span>
           </div>
         </div>
         <div
@@ -3143,6 +3155,22 @@
           </button>
         </div>
       </div>
+
+      <label
+        v-if="editingAccount?.platform === 'openai' && editingAccount?.type === 'apikey' && isCustomOpenAIBaseUrl(editBaseUrl)"
+        class="flex items-start gap-2 border-t border-gray-200 pt-4 dark:border-dark-600"
+      >
+        <input v-model="openAICPRSessionHeaders" type="checkbox" data-testid="edit-openai-cpr-session-headers" class="mt-1 rounded border-gray-300 text-primary-600" />
+        <span>
+          <span class="input-label mb-0">{{ t('admin.accounts.openai.cprSessionHeaders') }}</span>
+          <span class="mt-1 block text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.openai.cprSessionHeadersDesc') }}</span>
+        </span>
+      </label>
+
+      <label v-if="openAICPRSessionHeaders" class="flex items-start gap-2 text-sm">
+        <input v-model="openAICPRUserRouting" type="checkbox" data-testid="edit-openai-cpr-user-routing" class="mt-1 rounded border-gray-300 text-primary-600" />
+        <span>{{ t('admin.accounts.openai.cprUserRouting') }}</span>
+      </label>
 
       <!-- OpenAI API Key 忽略上游 default 档位降级开关 -->
       <div
@@ -3980,6 +4008,7 @@
         </div>
       </div>
 
+      <p v-if="openAICPRUserRouting" class="input-hint">{{ t('admin.accounts.openai.cprDedicatedGroup') }}</p>
       <!-- Group Selection - 仅标准模式显示 -->
       <GroupSelector
         v-model="form.group_ids"
@@ -5040,8 +5069,15 @@ const openaiPassthroughModelFilterEnabled = ref(false)
 const openaiFlattenNamespacesEnabled = ref(false)
 const openAILongContextBillingEnabled = ref(false)
 const openAIResponseTierBillingEnabled = ref(false)
+const openAICPRSessionHeaders = ref(false)
+const openAICPRUserRouting = ref(false)
+const cprRefreshOwner = ref(false)
+watch(openAICPRSessionHeaders, enabled => {
+  if (!enabled) openAICPRUserRouting.value = false
+}, { flush: 'sync' })
 const openAIIgnoreDefaultServiceTierDowngradeEnabled = ref(false)
 watch(editBaseUrl, () => {
+  openAICPRSessionHeaders.value = false
   openAIIgnoreDefaultServiceTierDowngradeEnabled.value = false
 }, { flush: 'sync' })
 const ignoreDefaultTierDowngrade = computed<boolean>(() =>
@@ -5676,6 +5712,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   openAIRequestTimezone.value = 'Asia/Singapore'
   extraImageModels.value = ''
   extraImageModelPrefixes.value = ''
+  openAICPRSessionHeaders.value = false
   openaiPassthroughEnabled.value = false
   openaiPassthroughModelFilterEnabled.value = false
   openaiFlattenNamespacesEnabled.value = false
@@ -6148,6 +6185,11 @@ const syncFormFromAccount = (newAccount: Account | null) => {
     selectedErrorCodes.value = []
   }
   editApiKey.value = ''
+  openAICPRSessionHeaders.value =
+    newAccount.platform === 'openai' && newAccount.type === 'apikey' &&
+    isCustomOpenAIBaseUrl(editBaseUrl.value) && extra?.openai_cpr_session_headers === true
+  cprRefreshOwner.value = newAccount.platform === 'openai' && newAccount.type === 'oauth' && extra?.openai_cpr_refresh_owner === true
+  openAICPRUserRouting.value = openAICPRSessionHeaders.value && extra?.openai_cpr_user_routing === true
   openAIIgnoreDefaultServiceTierDowngradeEnabled.value =
     newAccount.platform === 'openai' && newAccount.type === 'apikey' &&
     isCustomOpenAIBaseUrl(editBaseUrl.value) && extra?.[OPENAI_IGNORE_DEFAULT_SERVICE_TIER_DOWNGRADE_EXTRA_KEY] === true
@@ -6890,7 +6932,7 @@ const submitUpdateAccount = async (accountID: number, updatePayload: Record<stri
 }
 
 const handleSubmit = async () => {
-  if (poolModeEnabled.value && !validPoolErrorGuard(poolErrorGuard.value)) {
+  if (!openAICPRUserRouting.value && poolModeEnabled.value && !validPoolErrorGuard(poolErrorGuard.value)) {
     appStore.showError(t('admin.accounts.poolErrorGuard.invalid'))
     return
   }
@@ -6959,6 +7001,10 @@ const handleSubmit = async () => {
     return
   }
 
+  if (openAICPRUserRouting.value && !form.group_ids.length) {
+    appStore.showError(t('admin.accounts.openai.cprDedicatedGroup'))
+    return
+  }
   const updatePayload: Record<string, unknown> = { ...form }
   if (platformChanged.value) updatePayload.platform = editingAccount.value.platform
   // An unchanged OAuth status is a settings save, not an instruction to undo
@@ -7085,7 +7131,7 @@ const handleSubmit = async () => {
       }
 
       // Add pool mode if enabled
-      if (poolModeEnabled.value) {
+      if (!openAICPRUserRouting.value && poolModeEnabled.value) {
         applyPoolErrorGuard(newCredentials, true, poolErrorGuard.value)
         newCredentials.pool_mode = true
         newCredentials.pool_mode_retry_count = normalizePoolModeRetryCount(poolModeRetryCount.value)
@@ -7569,7 +7615,12 @@ const handleSubmit = async () => {
     if (editingAccount.value.platform === 'openai' && (editingAccount.value.type === 'oauth' || editingAccount.value.type === 'setup-token' || editingAccount.value.type === 'apikey')) {
       const currentExtra = (editingAccount.value.extra as Record<string, unknown>) || {}
       const newExtra: Record<string, unknown> = { ...currentExtra }
-      if (editingAccount.value.type === 'oauth' && !isSparkShadow.value) newExtra.openai_siwc = siwcEnabled.value
+      if (editingAccount.value.type === 'oauth' && !isSparkShadow.value) {
+        newExtra.openai_siwc = siwcEnabled.value
+        if (cprRefreshOwner.value || currentExtra.openai_cpr_refresh_owner === true) {
+          newExtra.openai_cpr_refresh_owner = cprRefreshOwner.value
+        }
+      }
       newExtra.openai_request_timezone = openAIRequestTimezone.value
       if (editingAccount.value.type === 'apikey') {
         newExtra.extra_image_models = parseExtraImageModels(extraImageModels.value)
@@ -7671,8 +7722,9 @@ const handleSubmit = async () => {
         newExtra.openai_oauth_responses_websockets_v2_mode = openaiOAuthResponsesWebSocketV2Mode.value
         newExtra.openai_oauth_responses_websockets_v2_enabled = isOpenAIWSModeEnabled(openaiOAuthResponsesWebSocketV2Mode.value)
       } else if (editingAccount.value.type === 'apikey') {
-        newExtra.openai_apikey_responses_websockets_v2_mode = openaiAPIKeyResponsesWebSocketV2Mode.value
-        newExtra.openai_apikey_responses_websockets_v2_enabled = isOpenAIWSModeEnabled(openaiAPIKeyResponsesWebSocketV2Mode.value)
+        const wsMode = openAICPRUserRouting.value ? OPENAI_WS_MODE_HTTP_BRIDGE : openaiAPIKeyResponsesWebSocketV2Mode.value
+        newExtra.openai_apikey_responses_websockets_v2_mode = wsMode
+        newExtra.openai_apikey_responses_websockets_v2_enabled = isOpenAIWSModeEnabled(wsMode)
       }
       if (editingAccount.value.type === 'oauth' && openaiOAuthWSSSEAcceleration.value) {
         newExtra.openai_oauth_ws_sse_acceleration = true
@@ -7713,6 +7765,14 @@ const handleSubmit = async () => {
       } else {
         delete newExtra.openai_response_tier_billing_enabled
       }
+      if (editingAccount.value.type === 'apikey' && isCustomOpenAIBaseUrl(editBaseUrl.value) && openAICPRSessionHeaders.value) {
+        newExtra.openai_cpr_session_headers = true
+        if (openAICPRUserRouting.value) newExtra.openai_cpr_user_routing = true
+        else delete newExtra.openai_cpr_user_routing
+      } else {
+        delete newExtra.openai_cpr_session_headers
+        delete newExtra.openai_cpr_user_routing
+      }
       if (editingAccount.value.type === 'apikey' && ignoreDefaultTierDowngrade.value) {
         newExtra[OPENAI_IGNORE_DEFAULT_SERVICE_TIER_DOWNGRADE_EXTRA_KEY] = true
       } else {
@@ -7733,7 +7793,9 @@ const handleSubmit = async () => {
         }
       }
 		if (editingAccount.value.type === 'apikey') {
-        if (!openAITextGenerationCapabilityEnabled.value || openAIResponsesMode.value === 'auto') {
+        if (newExtra.openai_cpr_user_routing === true) {
+          newExtra.openai_responses_mode = 'force_responses'
+        } else if (!openAITextGenerationCapabilityEnabled.value || openAIResponsesMode.value === 'auto') {
           delete newExtra.openai_responses_mode
         } else {
           newExtra.openai_responses_mode = openAIResponsesMode.value

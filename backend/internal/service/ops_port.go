@@ -64,8 +64,11 @@ type OpsRepository interface {
 }
 
 type OpsInsertErrorLogInput struct {
-	RequestID       string
-	ClientRequestID string
+	GatewayInFlight     int64
+	RequestBytes        int64
+	KeyConcurrencyLimit int
+	RequestID           string
+	ClientRequestID     string
 
 	UserID    *int64
 	APIKeyID  *int64

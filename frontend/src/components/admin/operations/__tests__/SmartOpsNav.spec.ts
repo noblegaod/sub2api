@@ -14,7 +14,7 @@ const authFixture = vi.hoisted(() => ({ store: null as any }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => authFixture.store }))
 
 const smartOpsPaths = ['/admin/lottery', '/admin/auto-config', '/admin/priority-scheduling',
-  '/admin/qqbot/overview', '/admin/channel-config', '/admin/account-quality', '/admin/controlled-experiments', '/admin/token-guard-v2', '/admin/pelican-tests', '/admin/group-cache-tests']
+  '/admin/qqbot/overview', '/admin/channel-config', '/admin/account-monitor', '/admin/account-quality', '/admin/controlled-experiments', '/admin/token-guard-v2', '/admin/pelican-tests', '/admin/group-cache-tests']
 const adminTabs = ['/admin/ai-ops', '/admin/usage-discount', '/admin/load-balancer', '/admin/collaboration', '/admin/oauth-apps']
 
 async function mountAt(path: string) {
@@ -84,6 +84,7 @@ describe('SmartOpsNav', () => {
   })
 
   it.each([
+    ['/admin/account-monitor', 'admin.accountMonitor.title'],
     ['/admin/load-balancer', 'loadBalancer.title'],
     ['/admin/collaboration', 'companySites.adminTitle'],
     ['/admin/usage-discount', 'usageDiscount.title'],
@@ -99,6 +100,7 @@ describe('SmartOpsNav', () => {
     const wrapper = await mountAt('/admin/pelican-tests')
     for (const path of adminTabs) expect(hrefs(wrapper)).not.toContain(path)
     expect(hrefs(wrapper)).not.toContain('/admin/qqbot/overview')
+    expect(hrefs(wrapper)).not.toContain('/admin/account-monitor')
   })
 
   it('hides only the discount preview tab in simple mode', async () => {

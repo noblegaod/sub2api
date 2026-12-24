@@ -152,6 +152,7 @@ func provideAppLifecycle(
 	scheduledTestRunner *service.ScheduledTestRunnerService,
 	controlledExperiment *service.ControlledExperimentService,
 	accountOps *service.AccountOpsService,
+	accountLifecycle *service.AccountLifecycleService,
 	accountPerformance *service.AccountPerformanceService,
 	openAIRelogin *service.OpenAIReloginService,
 	accountTokenGuardV2 *service.AccountTokenGuardV2Service,
@@ -302,6 +303,12 @@ func provideAppLifecycle(
 					return nil
 				}},
 				{"AccountPerformanceService", func() error { accountPerformance.Stop(); return nil }},
+				{"AccountLifecycleService", func() error {
+					if accountLifecycle != nil {
+						accountLifecycle.Stop()
+					}
+					return nil
+				}},
 				{"AccountOpsService", func() error {
 					if accountOps != nil {
 						accountOps.Stop()

@@ -173,6 +173,13 @@ func TestIssue817RunnerRechecksQuotaAfterClaim(t *testing.T) {
 		wantRun   bool
 	}{
 		{"normal_only_five_hour", []string{"active"}, false, false, false, false},
+		{"automatic_98", []string{"active"}, false, false, false, true},
+		{"automatic_99", []string{"active"}, false, false, false, false},
+		{"automatic_weekly_99", []string{"active"}, false, false, false, false},
+		{"automatic_99_reset", []string{"active"}, false, false, false, true},
+		{"automatic_99_stale", []string{"active"}, false, false, false, true},
+		{"standalone_observe_99", nil, false, true, false, false},
+		{"manual_observe_99", nil, true, true, false, true},
 		{"normal_only_weekly", []string{"active"}, false, false, false, false},
 		{"normal_only_429", []string{"active"}, false, false, false, false},
 		{"explicit_rate_limited", []string{"active", "rate_limited"}, false, false, false, true},
@@ -191,6 +198,20 @@ func TestIssue817RunnerRechecksQuotaAfterClaim(t *testing.T) {
 				// The selection snapshot was usable. Change only after acquiring
 				// the persisted execution lease to expose the original race.
 				a.Extra["codex_5h_used_percent"] = 100.0
+				switch tc.name {
+				case "automatic_98":
+					a.Extra["codex_5h_used_percent"] = 98.0
+				case "automatic_99", "standalone_observe_99", "manual_observe_99":
+					a.Extra["codex_5h_used_percent"] = 99.0
+				case "automatic_weekly_99":
+					a.Extra["codex_5h_used_percent"], a.Extra["codex_7d_used_percent"] = 20.0, 99.0
+				case "automatic_99_reset":
+					a.Extra["codex_5h_used_percent"] = 99.0
+					a.Extra["codex_5h_reset_at"] = time.Now().Add(-time.Second).Format(time.RFC3339Nano)
+				case "automatic_99_stale":
+					a.Extra["codex_5h_used_percent"] = 99.0
+					a.Extra["codex_usage_updated_at"] = time.Now().Add(-3 * time.Hour).Format(time.RFC3339Nano)
+				}
 				if tc.name == "normal_only_weekly" {
 					a.Extra["codex_5h_used_percent"], a.Extra["codex_7d_used_percent"] = 20.0, 100.0
 				}
@@ -231,6 +252,9 @@ func TestIssue817RunnerRechecksQuotaAfterClaim(t *testing.T) {
 			plan.PelicanConfig.QuestionKind = "candy"
 			plan.PelicanConfig.ParallelCount = 1
 			plan.PelicanConfig.Quality = &QualityPolicy{ExpectedAnswer: "21", Action: "disable_scheduling"}
+			if tc.name == "standalone_observe_99" || tc.name == "manual_observe_99" {
+				plan.PelicanConfig.Quality.Action = QualityActionObserveOnly
+			}
 			started := time.Now()
 			require.Equal(t, tc.wantRun, runner.runOnePlan(context.Background(), plan))
 			require.True(t, plans.finished, "even a skipped round must release its lease")

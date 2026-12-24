@@ -575,6 +575,9 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 		Status:                   StatusActive,
 		Schedulable:              (input.initialAutoSchedule == nil || *input.initialAutoSchedule) && input.InitialAdmissionPlan == nil && input.Type != AccountTypeGateway,
 	}
+	if account.CPRManagesOAuth() {
+		account.Schedulable = false
+	}
 	groupSync := input.GroupSyncEnabled != nil && *input.GroupSyncEnabled
 	if groupSync && input.ProbeEnabled != nil && !*input.ProbeEnabled {
 		return nil, ErrUpstreamBillingGroupSyncRequiresProbe
@@ -629,6 +632,33 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 	return account, nil
 }
 
+// 保存 CPR 渠道时检查当前分组。只比较同一中继的连接信息，不向错误或日志写入密钥。
+func (s *adminServiceImpl) validateCPRRelayGroups(ctx context.Context, account *Account, groups []int64) error {
+	if !account.UsesCPRUserRouting() {
+		return nil
+	}
+	if len(groups) == 0 {
+		return infraerrors.BadRequest("CPR_GROUP_REQUIRED", "Choose a dedicated CPR group")
+	}
+	for _, groupID := range groups {
+		members, err := s.accountRepo.ListByGroup(ctx, groupID)
+		if err != nil {
+			return fmt.Errorf("check CPR group %d: %w", groupID, err)
+		}
+		for i := range members {
+			member := &members[i]
+			if member.ID == account.ID || member.CPRManagesOAuth() {
+				continue
+			}
+			if !member.UsesCPRUserRouting() || member.GetOpenAIApiKey() != account.GetOpenAIApiKey() ||
+				strings.TrimRight(member.GetOpenAIBaseURL(), "/") != strings.TrimRight(account.GetOpenAIBaseURL(), "/") {
+				return infraerrors.BadRequest("CPR_GROUP_CONFLICT", fmt.Sprintf("Group %d already contains another upstream. Use a dedicated CPR group.", groupID))
+			}
+		}
+	}
+	return nil
+}
+
 func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccountInput) (*Account, error) {
 	if input == nil {
 		return nil, ErrAccountNilInput
@@ -679,8 +709,8 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 
 	// 绑定分组
 	groupIDs := input.GroupIDs
-	// 如果没有指定分组,自动绑定对应平台的默认分组
-	if len(groupIDs) == 0 && !input.SkipDefaultGroupBind && input.Type != AccountTypeGateway {
+	// CPR 只能显式指定分组，其他账号仍可绑定平台默认组。
+	if len(groupIDs) == 0 && !input.SkipDefaultGroupBind && input.Type != AccountTypeGateway && input.Extra[OpenAICPRUserRoutingKey] != true {
 		defaultGroupName := input.Platform + "-default"
 		groups, err := s.groupRepo.ListActiveByPlatform(ctx, input.Platform)
 		if err == nil {
@@ -724,6 +754,9 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 		return nil, err
 	}
 	account.GroupIDs = append([]int64(nil), groupIDs...)
+	if err := s.validateCPRRelayGroups(ctx, account, groupIDs); err != nil {
+		return nil, err
+	}
 	if err := s.validateExcelBPSProxySettings(ctx, account); err != nil {
 		return nil, err
 	}
@@ -767,6 +800,9 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 
 	AfterAccountCommit(ctx, func(committed context.Context) { recordAutoConfigInitial(committed, s.accountRepo, account, groupIDs) })
 	AfterAccountCommit(ctx, func(_ context.Context) {
+		if s.lifecycleService != nil {
+			s.lifecycleService.OnAccountCreated(ctx, account)
+		}
 		s.invalidateOpenAIVideoOptInCache()
 		// OAuth 账号：创建后异步设置隐私。
 		// 使用 Ensure（幂等）而非 Force：新建账号 Extra 为空时效果相同，但更安全。
@@ -830,6 +866,7 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 	if err != nil {
 		return nil, err
 	}
+	beforeLifecycle := *account
 	var expectedUpdatedAt *time.Time
 	if input.UpstreamGroupGuard != nil {
 		current, err := NewUpstreamGroupSyncGuard(account)
@@ -1071,6 +1108,14 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 				normalizedExtra[key] = value
 			}
 		}
+		// 老版本表单没有刷新归属字段；只有显式 false 才能收回已交接的账号。
+		if owner, present := normalizedExtra[OpenAICPRRefreshOwnerKey]; present {
+			if _, ok := owner.(bool); !ok {
+				return nil, infraerrors.BadRequest("INVALID_CPR_REFRESH_OWNER", "CPR refresh ownership must be a boolean")
+			}
+		} else if account.CPRManagesOAuth() {
+			normalizedExtra[OpenAICPRRefreshOwnerKey] = true
+		}
 		normalizedExtra = preserveExcelBPSProxyExtra(account.Extra, normalizedExtra)
 		if account.RequireInitialProxy() {
 			if normalizedExtra == nil {
@@ -1232,6 +1277,9 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 			account.LoadFactor = input.LoadFactor
 		}
 	}
+	if account.CPRManagesOAuth() {
+		account.Schedulable = false
+	}
 	if input.Status != "" {
 		account.Status = input.Status
 	}
@@ -1248,6 +1296,9 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 	}
 
 	// 先验证分组是否存在（在任何写操作之前）
+	if err := s.validateCPRRelayGroups(ctx, account, gatewayGroupIDs); err != nil {
+		return nil, err
+	}
 	if input.GroupIDs != nil {
 		if err := s.validateGroupIDsExist(ctx, *input.GroupIDs); err != nil {
 			return nil, err
@@ -1359,6 +1410,9 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 		return nil, err
 	}
 	AfterAccountCommit(ctx, func(context.Context) {
+		if s.lifecycleService != nil {
+			s.lifecycleService.OnAccountUpdated(&beforeLifecycle, updated, input.GroupIDs != nil, updated.GroupIDs)
+		}
 		s.invalidateOpenAIVideoOptInCache()
 	})
 	return updated, nil
@@ -1586,6 +1640,9 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 		cachedTargets = loaded
 	}
 	for _, account := range cachedTargets {
+		if input.Schedulable != nil && *input.Schedulable && account.CPRManagesOAuth() {
+			return nil, errCPRManagesOAuth
+		}
 		if account != nil && input.Credentials != nil {
 			merged := maps.Clone(account.Credentials)
 			if merged == nil {
@@ -1929,6 +1986,27 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 	}
 
 	AfterAccountCommit(ctx, func(context.Context) {
+		if s.lifecycleService != nil {
+			changes := make([]string, 0, 4)
+			if input.GroupIDs != nil {
+				changes = append(changes, "分组")
+			}
+			if repoUpdates.ProxyID != nil {
+				changes = append(changes, "代理")
+			}
+			if repoUpdates.Schedulable != nil {
+				changes = append(changes, "调度")
+			}
+			if repoUpdates.Status != nil {
+				changes = append(changes, "状态")
+			}
+			if len(changes) > 0 {
+				detail := strings.Join(changes, "、")
+				for _, id := range result.SuccessIDs {
+					s.lifecycleService.RecordEvent(id, LifecycleEventUpdated, LifecycleSeverityInfo, LifecycleSourceAdmin, "批量编辑账号", detail, nil)
+				}
+			}
+		}
 		s.invalidateOpenAIVideoOptInCache()
 	})
 	return result, nil
@@ -2050,6 +2128,26 @@ func (s *adminServiceImpl) resolveBulkUpdateTargetIDs(ctx context.Context, filte
 	}
 }
 
+func (s *adminServiceImpl) deleteAccountWithHistory(ctx context.Context, id int64) error {
+	if s.lifecycleService == nil {
+		return s.accountRepo.Delete(ctx, id)
+	}
+	// Save group membership while it still exists. Only publish the archive after commit.
+	snapshot := s.lifecycleService
+	if err := snapshot.repo.CaptureAccountSnapshot(ctx, id, false, ""); err != nil {
+		return fmt.Errorf("snapshot account before deletion: %w", err)
+	}
+	account, err := s.accountRepo.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := s.accountRepo.Delete(ctx, id); err != nil {
+		return err
+	}
+	AfterAccountCommit(ctx, func(committed context.Context) { snapshot.OnAccountDeleted(committed, account) })
+	return nil
+}
+
 func (s *adminServiceImpl) DeleteAccount(ctx context.Context, id int64) error {
 	// 级联删除 spark 影子账号（先删影子，再删母账号）
 	shadows, err := s.accountRepo.ListShadowsByParent(ctx, id)
@@ -2057,11 +2155,11 @@ func (s *adminServiceImpl) DeleteAccount(ctx context.Context, id int64) error {
 		return fmt.Errorf("list spark shadows for cascade delete: %w", err)
 	}
 	for _, shadow := range shadows {
-		if err := s.accountRepo.Delete(ctx, shadow.ID); err != nil {
+		if err := s.deleteAccountWithHistory(ctx, shadow.ID); err != nil {
 			return fmt.Errorf("cascade delete spark shadow %d: %w", shadow.ID, err)
 		}
 	}
-	if err := s.accountRepo.Delete(ctx, id); err != nil {
+	if err := s.deleteAccountWithHistory(ctx, id); err != nil {
 		return err
 	}
 	AfterAccountCommit(ctx, func(context.Context) {
@@ -2115,6 +2213,9 @@ func (s *adminServiceImpl) ClearAccountError(ctx context.Context, id int64) (*Ac
 		if account != nil && account.Platform == PlatformOpenAI && s.settingService != nil {
 			s.settingService.NotifyCodexHarvest()
 		}
+		if s.lifecycleService != nil {
+			s.lifecycleService.RecordEvent(id, LifecycleEventErrorCleared, LifecycleSeveritySuccess, LifecycleSourceAdmin, "手动清除错误/限流状态", "", nil)
+		}
 		s.invalidateOpenAIVideoOptInCache()
 	})
 	AfterAccountCommit(ctx, func(context.Context) {
@@ -2128,6 +2229,9 @@ func (s *adminServiceImpl) SetAccountError(ctx context.Context, id int64, errorM
 		return err
 	}
 	AfterAccountCommit(ctx, func(context.Context) {
+		if s.lifecycleService != nil {
+			s.lifecycleService.RecordEvent(id, LifecycleEventStatusChanged, LifecycleSeverityError, LifecycleSourceAdmin, "标记账号错误状态", "", nil)
+		}
 		s.invalidateOpenAIVideoOptInCache()
 	})
 	return nil
@@ -2142,6 +2246,9 @@ func (s *adminServiceImpl) SetAccountSchedulable(ctx context.Context, id int64, 
 		account, err := s.accountRepo.GetByID(ctx, id)
 		if err != nil {
 			return nil, err
+		}
+		if account.CPRManagesOAuth() {
+			return nil, errCPRManagesOAuth
 		}
 		if account.IsOllamaCloud() && !ollamaCloudSchedulableBySave(account) {
 			if err := validateOllamaCloudAccountModelPricingGate(s.billingService, account); err != nil {
@@ -2159,6 +2266,13 @@ func (s *adminServiceImpl) SetAccountSchedulable(ctx context.Context, id int64, 
 	AfterAccountCommit(ctx, func(context.Context) {
 		if schedulable && updated != nil && updated.Platform == PlatformOpenAI && s.settingService != nil {
 			s.settingService.NotifyCodexHarvest()
+		}
+		if s.lifecycleService != nil {
+			title := "关闭调度"
+			if schedulable {
+				title = "开启调度"
+			}
+			s.lifecycleService.RecordEvent(id, LifecycleEventSchedulableChanged, LifecycleSeverityInfo, LifecycleSourceAdmin, title, "", map[string]any{"to": schedulable})
 		}
 		s.invalidateOpenAIVideoOptInCache()
 	})

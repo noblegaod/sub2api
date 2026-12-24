@@ -84,6 +84,11 @@ func TestIssue1126RecoverableAuthRefreshRequiresFreshValidationAndEventFence(t *
 			repo := &issue1126AuthRepo{row: snapshotOAuthRefreshAccount(a)}
 			gateway := &OpenAIGatewayService{}
 			rates := NewRateLimitService(repo, nil, &config.Config{}, nil, nil)
+			history := newStubAccountLifecycleRepo()
+			lifecycle := NewAccountLifecycleService(history, nil)
+			lifecycle.start(false)
+			defer lifecycle.Stop()
+			rates.lifecycleService = lifecycle
 			rates.SetAccountRuntimeBlocker(gateway)
 			gateway.rateLimitService = rates
 			gateway.handleOpenAIWSDialTransientFailure(context.Background(), a, "gpt-5.1", &openAIWSDialError{
@@ -114,7 +119,16 @@ func TestIssue1126RecoverableAuthRefreshRequiresFreshValidationAndEventFence(t *
 			}
 			worker := &TokenRefreshService{accountRepo: repo, cfg: &config.TokenRefreshConfig{},
 				refreshAPI: NewOAuthRefreshAPI(repo, &refreshAPICacheStub{lockResult: true}), runtimeBlocker: gateway}
+			worker.lifecycleService = lifecycle
 			err := worker.refreshWithRetry(context.Background(), candidate, executor, executor, time.Hour)
+			lifecycle.Stop()
+			verified := false
+			for _, ev := range history.events {
+				if ev.EventType == LifecycleEventOAuth401Recovered {
+					verified = true
+				}
+			}
+			require.Equal(t, tc.wantRecovered, verified)
 			if tc.wantRecovered {
 				require.NoError(t, err)
 			} else {

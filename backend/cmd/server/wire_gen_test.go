@@ -99,6 +99,7 @@ func TestProvideCleanup_WithMinimalDependencies_NoPanic(t *testing.T) {
 		nil, // scheduledTestRunner
 		nil, // controlledExperiment
 		nil, // accountOps
+		nil, // accountLifecycle
 		accountPerformanceSvc,
 		nil, // openAIRelogin
 		nil, // accountTokenGuardV2

@@ -763,6 +763,13 @@ export async function syncFromCrs(params: {
   return data
 }
 
+export async function exportCPRConfig(ids: number[], format: 'cpr' | 'cpr-accounts' = 'cpr') {
+  const { data } = await apiClient.get<{ type: string; version: number; entries: unknown[] }>('/admin/accounts/data', {
+    params: { ids: ids.join(','), format, include_proxies: 'false' }
+  })
+  return data
+}
+
 export async function exportData(options?: {
   ids?: number[]
   filters?: {
@@ -1320,6 +1327,7 @@ export const accountsAPI = {
   bulkUpdate,
   previewFromCrs,
   syncFromCrs,
+  exportCPRConfig,
   exportData,
   importData,
   getManagementCapabilities,

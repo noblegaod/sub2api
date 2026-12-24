@@ -464,6 +464,9 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 				c.Data(resp.StatusCode, "application/json", probeBody)
 				return nil, fmt.Errorf("copilot sidecar rejected request: %d", resp.StatusCode)
 			}
+			if account.UsesCPRUserRouting() {
+				return nil, s.handleErrorResponsePassthrough(ctx, resp, c, account, body, probeBody)
+			}
 			if completeErrorBody {
 				if failure := s.observeMediaRejection(ctx, c, account, body, resp.StatusCode, resp.Header, probeBody, true); failure != nil {
 					return nil, failure
@@ -869,6 +872,10 @@ func (s *OpenAIGatewayService) buildUpstreamRequestOpenAIPassthrough(
 
 	// 账号级请求头覆写（仅 openai api_key 账号启用时生效；OAuth 路径 no-op）
 	account.ApplyHeaderOverridesWithContext(req.Context(), req.Header)
+	if err := applyOpenAICPRSessionHeaders(c, account, req.Header); err != nil {
+		writeOpenAIResponsesFallbackError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+		return nil, err
+	}
 	if account.IsCopilotSDKEnabled() {
 		// Always overwrite this identity, including account header overrides.
 		req.Header.Set("X-Sub2API-Client-ID", strconv.FormatInt(getAPIKeyIDFromContext(c), 10))
@@ -1292,7 +1299,8 @@ func (s *OpenAIGatewayService) handleErrorResponsePassthrough(
 	// （shouldFailoverOpenAIPassthroughResponse 已保证不切号），客户端需要其
 	// error.code/param/message 做明确处理（如丢弃失效加密思考块或触发自动压缩）；
 	// 在净化信封内仅保留标准字段并脱敏，不暴露上游额外字段与敏感头。
-	if isOpenAIPassthroughInvalidEncryptedContentError(resp.StatusCode, extractUpstreamErrorMessage(body), body) {
+	if isOpenAIPassthroughInvalidEncryptedContentError(resp.StatusCode, extractUpstreamErrorMessage(body), body) ||
+		(account.UsesCPRUserRouting() && resp.StatusCode == http.StatusBadRequest) {
 		if resp.StatusCode == http.StatusBadRequest {
 			MarkOpsRequestScopedError(c, openAIUpstreamClientErrorFallbackType)
 		}

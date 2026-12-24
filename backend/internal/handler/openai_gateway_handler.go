@@ -1751,6 +1751,11 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 						h.handleFailoverExhausted(c, failoverErr, streamStarted)
 						return
 					}
+					// CPR 已完成入口准入。重复提交或切到其他渠道会破坏用户绑定。
+					if account.UsesCPRUserRouting() {
+						h.handleFailoverExhausted(c, failoverErr, streamStarted)
+						return
+					}
 					if !forbiddenBudget.canRetry(failoverErr, switchCount) {
 						h.handleFailoverExhausted(c, failoverErr, streamStarted)
 						return
@@ -5064,6 +5069,11 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			}
 			var failoverErr *service.UpstreamFailoverError
 			if errors.As(err, &failoverErr) {
+				if account.UsesCPRUserRouting() {
+					releaseTurnSlots()
+					closeOpenAIWSFailoverExhausted(c, wsConn, failoverErr)
+					return
+				}
 				// The client may leave after the service's retry gate. Avoid
 				// copying its history or writing a terminal to a closed client.
 				if !service.OpenAIWSIngressCanFailover(ctx, c) {

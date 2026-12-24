@@ -37,6 +37,7 @@ type RateLimitService struct {
 	settingService            *SettingService
 	tokenCacheInvalidator     TokenCacheInvalidator
 	runtimeBlocker            AccountRuntimeBlocker
+	lifecycleService          *AccountLifecycleService
 	openAIIPUnauthorized      openAIIPUnauthorizedStreak
 	// ollamaCloudUsageProbe is the optional Ollama Cloud usage probe scheduler
 	// injected via SetOllamaCloudUsageProbeScheduler. See
@@ -178,6 +179,9 @@ func (s *RateLimitService) IsOpenAIAdvancedSchedulerStickyWeightedEnabled(ctx co
 }
 
 func (s *RateLimitService) notifyAccountSchedulingBlocked(account *Account, until time.Time, reason string) {
+	if s != nil && s.lifecycleService != nil {
+		s.lifecycleService.OnSchedulingBlocked(account, until, reason)
+	}
 	if s == nil || s.runtimeBlocker == nil || account == nil {
 		return
 	}
@@ -1123,6 +1127,9 @@ func (s *RateLimitService) GeminiCooldown(ctx context.Context, account *Account)
 // handleAuthError 处理认证类错误(401/403)，停止账号调度
 func (s *RateLimitService) handleAuthError(ctx context.Context, account *Account, errorMsg string) {
 	s.notifyAccountSchedulingBlocked(account, time.Time{}, "auth_error")
+	if s.lifecycleService != nil {
+		s.lifecycleService.OnAuthErrorDisabled(account, errorMsg)
+	}
 	if err := s.accountRepo.SetError(ctx, account.ID, errorMsg); err != nil {
 		slog.Warn("account_set_error_failed", "account_id", account.ID, "error", err)
 		return
@@ -1219,7 +1226,7 @@ func (s *RateLimitService) handleOpenAI403(ctx context.Context, account *Account
 	// shouldApplyOpenAIAlphaSearchAccountErrorSideEffects 的不变式也是端点级错误
 	// 只换号、不写账号错误状态。这里只跳过账号处罚，不改变 failover 行为——
 	// 换个走不同代理的账号仍有可能成功。
-	if isHTMLResponse(responseBody) {
+	if isHTMLResponse(responseBody) || isOpenAIEdgeChallenge403(responseBody) {
 		slog.Warn(
 			"openai_403_html_body_skips_account_penalty",
 			"account_id", account.ID,

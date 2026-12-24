@@ -12,7 +12,14 @@ import (
 // known OAuth quota availability. Explicit other statuses (and all statuses)
 // preserve their existing probe/recovery intent. It never probes the provider.
 func QualityTemplateQuotaAvailable(filter QualityRuleAccountFilter, account *Account, now time.Time) bool {
-	if len(filter.Statuses) != 1 || filter.Statuses[0] != StatusActive || account == nil || !account.IsOpenAIOAuth() {
+	if len(filter.Statuses) != 1 || filter.Statuses[0] != StatusActive {
+		return true
+	}
+	return qualityQuotaBelow(account, now, 1)
+}
+
+func qualityQuotaBelow(account *Account, now time.Time, limit float64) bool {
+	if account == nil || !account.IsOpenAIOAuth() {
 		return true
 	}
 	if account.RateLimitResetAt != nil && now.Before(*account.RateLimitResetAt) {
@@ -26,7 +33,7 @@ func QualityTemplateQuotaAvailable(filter QualityRuleAccountFilter, account *Acc
 	for _, window := range []string{"5h", "7d"} {
 		extra := qualityQuotaWindowObservation(account.Extra, window, now)
 		used, known := resolveOpenAIQuotaUtilization(extra, window, now)
-		if known && !math.IsNaN(used) && !math.IsInf(used, 0) && used >= 1 {
+		if known && !math.IsNaN(used) && !math.IsInf(used, 0) && used >= limit {
 			return false
 		}
 	}
@@ -81,10 +88,15 @@ func (s *ScheduledTestRunnerService) qualityTemplateQuotaAvailable(ctx context.C
 		return true, nil
 	}
 	template, err := s.scheduledSvc.templateRepo.ForPlan(ctx, plan.ID)
-	if err != nil || template == nil {
-		return err == nil, err
+	if err != nil {
+		return false, err
 	}
-	if len(template.AccountFilter.Statuses) != 1 || template.AccountFilter.Statuses[0] != StatusActive {
+	// 独立观察规则和自动复测也要保护额度；显式选择异常状态的恢复规则保留原有语义。
+	if template == nil {
+		if plan.PelicanConfig.Quality.Action != QualityActionObserveOnly {
+			return true, nil
+		}
+	} else if len(template.AccountFilter.Statuses) != 1 || template.AccountFilter.Statuses[0] != StatusActive {
 		return true, nil
 	}
 	if s.accountTestSvc == nil || s.accountTestSvc.accountRepo == nil {
@@ -94,7 +106,8 @@ func (s *ScheduledTestRunnerService) qualityTemplateQuotaAvailable(ctx context.C
 	if err != nil {
 		return false, err
 	}
-	return account != nil && QualityTemplateQuotaAvailable(template.AccountFilter, account, time.Now()), nil
+	// 仅在领取执行租约后预留最后 1%，不改变模板选人或正常 API 调度。
+	return account != nil && qualityQuotaBelow(account, time.Now(), 0.99), nil
 }
 
 // A quota skip is not an interrupted quality round: preserve the 401 streak

@@ -4,6 +4,8 @@ import requestCapture from './requestCapture'
 import overview from './overview'
 import channels from './channels'
 import accounts from './accounts'
+import accountLifecycle from './accountLifecycle'
+import accountMonitor from './accountMonitor'
 import resources from './resources'
 import ops from './ops'
 import settings from './settings'
@@ -19,6 +21,8 @@ const messages = {
   ...overview,
   ...channels,
   ...accounts,
+  ...accountLifecycle,
+  ...accountMonitor,
   ...resources,
   ...ops,
   ...settings,

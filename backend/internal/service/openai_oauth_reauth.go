@@ -615,6 +615,15 @@ func (s *OpenAIOAuthReauthService) GetStatus(ctx context.Context, accountID int6
 	return status, nil
 }
 
+// 每一阶段都重新读取归属，不能让交接前排队的任务重新覆盖主凭据。
+func (s *OpenAIOAuthReauthService) reauthTaskAccount(ctx context.Context, accountID int64, profile string) (*Account, error) {
+	account, err := s.accountFor(ctx, accountID)
+	if err == nil && (profile == "" || profile == "codex") && account.CPRManagesOAuth() {
+		return nil, errCPRManagesOAuth
+	}
+	return account, err
+}
+
 func (s *OpenAIOAuthReauthService) CreateTask(ctx context.Context, accountID int64) (*OpenAIOAuthReauthTask, error) {
 	return s.CreateTaskForProfile(ctx, accountID, "codex")
 }
@@ -635,7 +644,7 @@ func (s *OpenAIOAuthReauthService) createTaskForProfile(ctx context.Context, acc
 	if err := s.ensureDurableEncryption(); err != nil {
 		return nil, err
 	}
-	account, err := s.accountFor(ctx, accountID)
+	account, err := s.reauthTaskAccount(ctx, accountID, profile)
 	if err != nil {
 		return nil, err
 	}
@@ -787,7 +796,7 @@ func (s *OpenAIOAuthReauthService) ClaimTaskWithEngines(ctx context.Context, wor
 	// A stale task may be reclaimed by another worker. Release the previous
 	// in-memory lease before resolving a fresh egress for the new attempt.
 	s.releaseMihomoLease(record.ID)
-	account, err := s.accountFor(ctx, record.AccountID)
+	account, err := s.reauthTaskAccount(ctx, record.AccountID, record.OAuthProfile)
 	if err != nil {
 		_ = s.repo.MarkFailed(ctx, record.ID, workerID, "account is no longer eligible for OpenAI OAuth re-login")
 		return nil, nil
@@ -1026,7 +1035,7 @@ func (s *OpenAIOAuthReauthService) SubmitCallback(ctx context.Context, taskID in
 		return safeReauthTask(record), nil
 	}
 	defer s.releaseMihomoLease(taskID)
-	account, err := s.accountFor(ctx, record.AccountID)
+	account, err := s.reauthTaskAccount(ctx, record.AccountID, record.OAuthProfile)
 	if err != nil {
 		return s.failCallback(ctx, taskID, "account is no longer eligible for OpenAI OAuth re-login", err)
 	}
@@ -1091,7 +1100,7 @@ func (s *OpenAIOAuthReauthService) SubmitCredentials(ctx context.Context, taskID
 	if configErr != nil || stored == nil || strings.TrimSpace(stored.CredentialMode) != OpenAIOAuthReauthModePasswordTOTP {
 		return s.failCallback(ctx, taskID, "re-login task does not accept direct credentials", errors.New("direct credentials require password/TOTP mode"))
 	}
-	account, err := s.accountFor(ctx, record.AccountID)
+	account, err := s.reauthTaskAccount(ctx, record.AccountID, record.OAuthProfile)
 	if err != nil {
 		return s.failCallback(ctx, taskID, "account is no longer eligible for OpenAI OAuth re-login", err)
 	}

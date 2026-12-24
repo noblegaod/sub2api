@@ -102,6 +102,7 @@ var (
 	opsErrorLogWorkersWg  sync.WaitGroup
 	opsErrorLogMu         sync.RWMutex
 	opsErrorLogStopping   bool
+	opsGatewayInFlight    atomic.Int64
 	opsErrorLogQueueLen   atomic.Int64
 	opsErrorLogQueueBytes atomic.Int64
 	opsErrorLogEnqueued   atomic.Int64
@@ -1122,6 +1123,17 @@ func (state *opsCaptureWriterState) shouldCapture() bool {
 	return !rejected
 }
 
+// Process-local sample at error recording time, including this request. It is
+// neither cluster concurrency nor a count of the selected account's slots.
+func captureMonitor503(c *gin.Context, entry *service.OpsInsertErrorLogInput, keyLimit int) {
+	if entry.UpstreamStatusCode == nil || *entry.UpstreamStatusCode != 503 || c.Request == nil {
+		return
+	}
+	entry.RequestBytes = c.Request.ContentLength
+	entry.KeyConcurrencyLimit = keyLimit
+	entry.GatewayInFlight = opsGatewayInFlight.Load()
+}
+
 // OpsErrorLoggerMiddleware records error responses (status >= 400) into ops_error_logs.
 //
 // Notes:
@@ -1129,6 +1141,8 @@ func (state *opsCaptureWriterState) shouldCapture() bool {
 // - Streaming errors after the response has started (SSE) may still need explicit logging.
 func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		opsGatewayInFlight.Add(1)
+		defer opsGatewayInFlight.Add(-1)
 		requestStart, ok := c.Request.Context().Value(ctxkey.RequestStartTime).(time.Time)
 		if !ok || requestStart.IsZero() {
 			requestStart = time.Now()
@@ -1374,6 +1388,7 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 
 		if apiKey != nil {
 			entry.APIKeyID = &apiKey.ID
+			captureMonitor503(c, entry, apiKey.ConcurrencyLimit)
 			// 有效 key 报错时快照前缀，key 之后被删也保留。
 			entry.APIKeyPrefix = keyPrefix(apiKey.Key, 8)
 			if apiKey.User != nil {
@@ -1501,6 +1516,7 @@ func logOpsRecoveredUpstream(c *gin.Context, ops *service.OpsService, finalStatu
 	entry.UpstreamEndpoint = GetUpstreamEndpoint(c, entry.Platform)
 	if apiKey != nil {
 		entry.APIKeyID = &apiKey.ID
+		captureMonitor503(c, entry, apiKey.ConcurrencyLimit)
 		entry.APIKeyPrefix = keyPrefix(apiKey.Key, 8)
 		if apiKey.User != nil {
 			entry.UserID = &apiKey.User.ID
@@ -1772,6 +1788,7 @@ func logOpsStreamErrorValue(c *gin.Context, ops *service.OpsService, wireStatus 
 
 	if apiKey != nil {
 		entry.APIKeyID = &apiKey.ID
+		captureMonitor503(c, entry, apiKey.ConcurrencyLimit)
 		entry.APIKeyPrefix = keyPrefix(apiKey.Key, 8)
 		if apiKey.User != nil {
 			entry.UserID = &apiKey.User.ID

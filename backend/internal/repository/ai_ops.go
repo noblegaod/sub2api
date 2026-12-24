@@ -977,7 +977,10 @@ func (r *accountRepository) AIOpsRuntime(ctx context.Context, ids []int64) (map[
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := r.sql.QueryContext(ctx, `SELECT a.id,a.concurrency,a.load_factor,a.ai_ops_revision,COALESCE(c.ai_paused,false) FROM accounts a LEFT JOIN ai_ops_controls c ON c.account_id=a.id WHERE a.id=ANY($1) AND a.deleted_at IS NULL`, pq.Array(ids))
+	rows, err := r.sql.QueryContext(ctx, `SELECT a.id,LEAST(a.concurrency,g.cap),a.load_factor,a.ai_ops_revision,
+ COALESCE(c.ai_paused,false) OR COALESCE(g.phase='cooldown',false)
+ FROM accounts a LEFT JOIN ai_ops_controls c ON c.account_id=a.id
+ LEFT JOIN account_monitor_guard g ON g.account_id=a.id AND g.until_at>now() WHERE a.id=ANY($1) AND a.deleted_at IS NULL`, pq.Array(ids))
 	if err != nil {
 		return nil, err
 	}

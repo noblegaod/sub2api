@@ -74,6 +74,71 @@ func setupAccountDataRouter() (*gin.Engine, *stubAdminService) {
 	return router, adminSvc
 }
 
+func TestCPRConfigExport(t *testing.T) {
+	router, _ := setupAccountDataRouter()
+	for _, query := range []string{"format=cpr", "format=unknown&ids=1"} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/accounts/data?"+query, nil))
+		require.Equal(t, http.StatusBadRequest, rec.Code)
+	}
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/accounts/data?format=cpr&ids=1,2", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Body.String(), "sub2api-cpr-config")
+	require.NotContains(t, rec.Body.String(), "credentials")
+	id := int64(1)
+	rows := cprMigrationEntries([]int64{2, 1, 3, 4, 5}, []service.Account{
+		{ID: 1, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, Name: "demo", Groups: []*service.Group{{Name: "team"}}, ProxyID: &id, Credentials: map[string]any{"note": "private-marker"}, Extra: map[string]any{"note": "private-marker"}},
+		{ID: 2, ParentAccountID: &id},
+		{ID: 3, Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, Extra: map[string]any{service.OpenAISIWCEnabledKey: true}},
+		{ID: 4, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey},
+	}, false)
+	require.Len(t, rows, 5)
+	require.Equal(t, "shadow", rows[0].Skip)
+	require.Equal(t, []string{"team"}, rows[1].Groups)
+	require.True(t, rows[1].Proxy)
+	require.Equal(t, "special", rows[2].Skip)
+	require.Equal(t, "apikey", rows[3].Kind)
+	require.Equal(t, "missing", rows[4].Skip)
+	b, err := json.Marshal(rows)
+	require.NoError(t, err)
+	require.NotContains(t, string(b), "private-marker")
+}
+
+func TestCPRAccountExport(t *testing.T) {
+	router, _ := setupAccountDataRouter()
+	accounts := []service.Account{
+		{ID: 21, Name: "sample", Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth,
+			Credentials: map[string]any{"access_token": "sample-access", "refresh_token": "sample-refresh", "password": "excluded", "totp_secret": "excluded"},
+			Extra:       map[string]any{"note": "excluded"}},
+		{ID: 22, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
+			Credentials: map[string]any{"api_key": "excluded"}, Extra: map[string]any{service.OpenAICPRSessionHeadersKey: true}},
+	}
+	for _, format := range []string{"cpr", "cpr-accounts"} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/accounts/data?ids=21,22&format="+format, nil))
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+		entries := cprMigrationEntries([]int64{21, 22}, accounts, format == "cpr-accounts")
+		payload, err := json.Marshal(entries)
+		require.NoError(t, err)
+		require.NotContains(t, string(payload), "excluded")
+		require.Equal(t, "special", entries[1].Skip)
+		if format == "cpr" {
+			require.NotContains(t, string(payload), "credentials")
+		} else {
+			require.Contains(t, rec.Body.String(), "sub2api-cpr-accounts")
+			require.Contains(t, string(payload), "sample-access")
+			require.Contains(t, string(payload), "sample-refresh")
+			require.Equal(t, "sub2api", entries[0].RefreshOwner)
+			accounts[0].Extra[service.OpenAICPRRefreshOwnerKey] = true
+			handedOff := cprMigrationEntries([]int64{21}, accounts, true)
+			require.Equal(t, "cpr", handedOff[0].RefreshOwner)
+			require.Empty(t, cprMigrationEntries([]int64{21}, accounts, false)[0].RefreshOwner)
+		}
+	}
+}
+
 func TestExportDataIncludesSecrets(t *testing.T) {
 	router, adminSvc := setupAccountDataRouter()
 

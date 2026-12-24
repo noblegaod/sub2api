@@ -192,8 +192,10 @@ func ProvideTokenRefreshService(
 	proxyRepo ProxyRepository,
 	refreshAPI *OAuthRefreshAPI,
 	runtimeBlocker AccountRuntimeBlocker,
+	lifecycle *AccountLifecycleService,
 ) *TokenRefreshService {
 	svc := NewTokenRefreshService(accountRepo, oauthService, openaiOAuthService, geminiOAuthService, antigravityOAuthService, cacheInvalidator, schedulerCache, cfg, tempUnschedCache, grokOAuthService)
+	svc.lifecycleService = lifecycle
 	// 注入 OpenAI privacy opt-out 依赖
 	svc.SetPrivacyDeps(privacyClientFactory, proxyRepo)
 	// 注入统一 OAuth 刷新 API（消除 TokenRefreshService 与 TokenProvider 之间的竞争条件）
@@ -624,8 +626,10 @@ func ProvideRateLimitService(
 	accountOps *AccountOpsService,
 	tempUnschedTriggerCounter TempUnschedTriggerCounter,
 	rdb *redis.Client,
+	lifecycle *AccountLifecycleService,
 ) *RateLimitService {
 	svc := NewRateLimitService(accountRepo, usageRepo, cfg, geminiQuotaService, tempUnschedCache)
+	svc.lifecycleService = lifecycle
 	svc.accountOps = accountOps
 	// Redis 计数让多实例共享同一条规则的错误累计；rdb 为空时构造器返回 nil，服务回退到进程内窗口。
 	svc.SetTempUnschedTriggerCounter(tempUnschedTriggerCounter)
@@ -807,6 +811,7 @@ func ProvideScheduledTestRunnerService(
 	groupTests *PelicanGroupTestService,
 	monitor *ChannelMonitorV2Service,
 	concurrency *ConcurrencyService,
+	accountMonitor *AccountMonitorService,
 ) *ScheduledTestRunnerService {
 	svc := NewScheduledTestRunnerService(planRepo, scheduledSvc, accountTestSvc, rateLimitSvc, cfg)
 	if rdb != nil {
@@ -816,6 +821,7 @@ func ProvideScheduledTestRunnerService(
 		svc.oauth429Repo, _ = accountTestSvc.accountRepo.(OAuth429Repository)
 	}
 	svc.oauth429Slots = concurrency
+	svc.accountMonitor = accountMonitor
 	if judge != nil {
 		svc.judgeQuality = judge.Judge
 	}
@@ -1158,6 +1164,8 @@ var ProviderSet = wire.NewSet(
 	ProvideOpsCleanupService,
 	ProvideOpsScheduledReportService,
 	ProvideAccountOpsService,
+	ProvideAccountLifecycleService,
+	NewAccountMonitorService,
 	NewOpenAIReloginService,
 	ProvideAccountTokenGuardV2Service,
 	ProvideEmailService,
@@ -1404,6 +1412,12 @@ func ProvideChannelMonitorV2Aggregator(repo ChannelMonitorV2Repository, db *sql.
 	}
 	startBackgroundService(cfg, aggregator)
 	return aggregator
+}
+
+func ProvideAccountLifecycleService(repo AccountLifecycleRepository, usage UsageLogRepository, cfg *config.Config) *AccountLifecycleService {
+	svc := NewAccountLifecycleService(repo, usage)
+	svc.start(cfg.RunsBackgroundJobs())
+	return svc
 }
 
 func ProvideAccountOpsService(settings SettingRepository, repo AccountOpsRepository, email *EmailService, accounts AccountRepository, groups GroupRepository, cfg *config.Config, encryptor SecretEncryptor, usageCache *UsageCache, usageLogs UsageLogRepository, geminiQuota *GeminiQuotaService, newAPI NewAPIAuthorizationRepository) *AccountOpsService {

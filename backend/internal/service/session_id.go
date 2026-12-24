@@ -2,12 +2,88 @@ package service
 
 import (
 	"bytes"
+	"fmt"
+	"net/http"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 )
+
+const OpenAICPRSessionHeadersKey = "openai_cpr_session_headers"
+const OpenAICPRUserRoutingKey = "openai_cpr_user_routing"
+
+func (a *Account) isCPRChannel() bool {
+	return a != nil && a.Platform == PlatformOpenAI && a.Type == AccountTypeAPIKey &&
+		a.Extra[OpenAICPRSessionHeadersKey] == true && isCustomOpenAITierEndpoint(a.GetOpenAIBaseURL())
+}
+
+func (a *Account) UsesCPRUserRouting() bool {
+	return a.isCPRChannel() && a.Extra[OpenAICPRUserRoutingKey] == true
+}
+
+// CPR 以连字符形式识别会话和线程。只转发明确的逻辑标识，不能把
+// conversation_id、缓存键或安装标识当作会话，也不改变直连账号的白名单。
+func applyOpenAICPRSessionHeaders(c *gin.Context, account *Account, dst http.Header) error {
+	// 身份只来自网关认证结果，不信任客户端输入，也不转发到普通上游。
+	dst.Del("X-Sub2api-User-Id")
+	dst.Del("X-Sub2api-Key-Id")
+	if c == nil || c.Request == nil || !account.isCPRChannel() {
+		return nil
+	}
+
+	if account.Extra[OpenAICPRUserRoutingKey] == true {
+		value, _ := c.Get("api_key")
+		key, _ := value.(*APIKey)
+		if key == nil || key.UserID <= 0 || key.ID <= 0 {
+			return fmt.Errorf("CPR user routing requires an authenticated API key")
+		}
+		dst.Set("X-Sub2api-User-Id", strconv.FormatInt(key.UserID, 10))
+		dst.Set("X-Sub2api-Key-Id", strconv.FormatInt(key.ID, 10))
+	}
+	src := c.Request.Header
+	for _, field := range []struct {
+		name  string
+		alias string
+	}{
+		{"session-id", "session_id"},
+		{"thread-id", "thread_id"},
+		{"x-codex-parent-thread-id", ""},
+	} {
+		var id string
+		for _, name := range []string{field.name, field.alias} {
+			if name == "" {
+				continue
+			}
+			for _, raw := range src.Values(name) {
+				value := sanitizeSessionID(raw)
+				if value == "" || strings.Contains(value, ",") {
+					return fmt.Errorf("invalid %s header", field.name)
+				}
+				if id != "" && value != id {
+					return fmt.Errorf("conflicting %s headers", field.name)
+				}
+				id = value
+			}
+		}
+		if id == "" {
+			continue
+		}
+		if field.alias != "" {
+			// CPR 优先读 turn metadata，冲突时不能让两端采用不同的会话。
+			for _, metadata := range dst.Values(openAIWSTurnMetadataHeader) {
+				if value := strings.TrimSpace(gjson.Get(metadata, field.alias).String()); value != "" && value != id {
+					return fmt.Errorf("conflicting %s in turn metadata", field.name)
+				}
+			}
+			dst.Del(field.alias)
+		}
+		dst.Set(field.name, id)
+	}
+	return nil
+}
 
 // maxPersistedSessionIDLength bounds the persisted client session identifier to the
 // usage_logs.session_id column width (VARCHAR(255)). Longer values are rejected so

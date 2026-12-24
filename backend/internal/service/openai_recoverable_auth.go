@@ -186,6 +186,9 @@ func (s *TokenRefreshService) refreshRecoverableOpenAIAuth(ctx context.Context, 
 	if !applied {
 		return errRefreshSkipped
 	}
+	if s.lifecycleService != nil {
+		s.lifecycleService.RecordEvent(account.ID, LifecycleEventOAuth401Recovered, LifecycleSeveritySuccess, LifecycleSourceRuntime, "OAuth 401 恢复并验证通过", "", nil)
+	}
 	if gateway != nil {
 		gateway.clearOpenAIAccountRuntimeBlockIfUnchanged(account.ID, blockSnapshot)
 	}

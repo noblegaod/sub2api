@@ -113,6 +113,15 @@ describe('API Client', () => {
       expect(config.params).toHaveProperty('timezone')
     })
 
+    it('保留生命周期明细指定的服务端时区，不用浏览器时区覆盖', async () => {
+      const adapter = vi.fn().mockResolvedValue({
+        status: 200, data: { code: 0, data: {} }, headers: {}, config: {}, statusText: 'OK',
+      })
+      apiClient.defaults.adapter = adapter
+      await apiClient.get('/admin/dashboard/user-breakdown', { params: { account_id: 101, timezone: '' } })
+      expect(adapter.mock.calls[0][0].params.timezone).toBe('')
+    })
+
     it('AI 运维读取经过真实客户端拦截器后不附加查询参数', async () => {
       const [{ aiOpsAPI }, { aiOpsControlAPI }] = await Promise.all([
         import('@/api/admin/aiOps'),

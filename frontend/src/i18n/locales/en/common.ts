@@ -224,6 +224,7 @@ export default {
     availableChannels: 'Available Channels',
     modelPlaza: 'Model Plaza',
     subscriptions: 'Subscriptions',
+    accountLifecycle: 'Account Lifecycle',
     accounts: 'Accounts',
     plugins: 'Plugins',
     proxies: 'Proxies',

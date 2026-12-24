@@ -1286,6 +1286,22 @@ func TestBuildSchedulerMetadataAccount_KeepsOpenAIPassthroughModelFilter(t *test
 	require.True(t, restored.IsModelSupported("qwen3.8-max"))
 }
 
+func TestBuildSchedulerMetadataAccount_KeepsCPRSessionHeaders(t *testing.T) {
+	meta := buildSchedulerMetadataAccount(service.Account{
+		Platform: service.PlatformOpenAI,
+		Type:     service.AccountTypeAPIKey,
+		Extra:    map[string]any{service.OpenAICPRSessionHeadersKey: true, service.OpenAICPRUserRoutingKey: true},
+	})
+	require.Equal(t, true, meta.Extra[service.OpenAICPRSessionHeadersKey])
+	require.Equal(t, true, meta.Extra[service.OpenAICPRUserRoutingKey])
+	source := buildSchedulerMetadataAccount(service.Account{
+		Platform: service.PlatformOpenAI,
+		Type:     service.AccountTypeOAuth,
+		Extra:    map[string]any{service.OpenAICPRRefreshOwnerKey: true},
+	})
+	require.True(t, source.CPRManagesOAuth())
+}
+
 // 调度投影必须保留账号的 RPM 配置。
 //
 // 候选过滤走 ListSchedulableAccounts，读的是 buildSchedulerMetadataAccount 产出的精简投影；

@@ -54,7 +54,7 @@
           <label class="input-label mb-0">{{ t('admin.accounts.accountName') }}</label>
           <UpstreamGroupSyncButton
             :user-id="authStore.user?.id"
-            v-if="form.type === 'apikey'"
+            v-if="form.type === 'apikey' && !isCPR"
             v-model:name="form.name"
             v-model:notes="form.notes"
             :source="upstreamGroupSource"
@@ -452,7 +452,7 @@
       <!-- Account Type Selection (OpenAI) -->
       <div v-if="form.platform === 'openai'">
         <label class="input-label">{{ t('admin.accounts.accountType') }}</label>
-        <div class="mt-2 grid grid-cols-2 gap-3 lg:grid-cols-4" data-tour="account-form-type">
+        <div class="mt-2 grid grid-cols-2 gap-3 lg:grid-cols-5" data-tour="account-form-type">
           <button
             type="button"
             @click="accountCategory = 'oauth-based'; openaiTwoFA = false; openaiBPSOAuth = false"
@@ -481,10 +481,10 @@
 
           <button
             type="button"
-            @click="accountCategory = 'apikey'"
+            @click="selectOpenAIKey(false)"
             :class="[
               'flex items-center gap-3 rounded-lg border-2 p-3 text-left transition-all',
-              accountCategory === 'apikey'
+              accountCategory === 'apikey' && !isCPR
                 ? 'border-purple-500 bg-purple-50 dark:bg-purple-900/20'
                 : 'border-gray-200 hover:border-purple-300 dark:border-dark-600 dark:hover:border-purple-700'
             ]"
@@ -492,7 +492,7 @@
             <div
               :class="[
                 'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
-                accountCategory === 'apikey'
+                accountCategory === 'apikey' && !isCPR
                   ? 'bg-purple-500 text-white'
                   : 'bg-gray-100 text-gray-500 dark:bg-dark-600 dark:text-gray-400'
               ]"
@@ -502,6 +502,16 @@
             <div>
               <span class="block text-sm font-medium text-gray-900 dark:text-white">API Key</span>
               <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.types.responsesApi') }}</span>
+            </div>
+          </button>
+
+          <button type="button" data-testid="openai-cpr" :aria-pressed="isCPR" @click="selectOpenAIKey(true)"
+            :class="['flex items-center gap-3 rounded-lg border-2 p-3 text-left transition-all',
+              isCPR ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20' : 'border-gray-200 hover:border-primary-300 dark:border-dark-600']">
+            <Icon name="link" size="sm" />
+            <div>
+              <span class="block text-sm font-medium text-gray-900 dark:text-white">CPR</span>
+              <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.openai.cprChannel') }}</span>
             </div>
           </button>
 
@@ -1702,7 +1712,7 @@
 
       <!-- API Key input (only for apikey type, excluding Antigravity which has its own fields) -->
       <div v-if="form.type === 'apikey' && form.platform !== 'antigravity'" class="space-y-4">
-        <div v-if="!authStore.isObserver" class="flex flex-wrap items-center gap-2">
+        <div v-if="!authStore.isObserver && !isCPR" class="flex flex-wrap items-center gap-2">
           <button type="button" class="btn btn-secondary" :aria-pressed="!providerImportMode" @click="providerImportMode = false">{{ t('matureProviders.manual') }}</button>
           <button type="button" data-testid="provider-import-mode" class="btn btn-secondary" :aria-pressed="providerImportMode" @click="providerImportMode = true; apiKeyValue = ''; upstreamBillingAutoProbeEnabled = false">{{ t('matureProviders.useProvider') }}</button>
           <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.matureProviderImport" :user-id="authStore.user?.id" />
@@ -1772,8 +1782,9 @@
         </div>
 
         </template>
-        <!-- 上游倍率自动探测：全部 API-key 平台可用（所在区块已限定 apikey 类型） -->
+        <!-- CPR Client Key 仅用于模型请求，不探测第三方计费接口。 -->
         <div
+          v-if="!isCPR"
           class="flex items-center justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-600"
         >
           <div>
@@ -1993,7 +2004,7 @@
         </div>
 
         <!-- Pool Mode Section -->
-        <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
+        <div v-if="!isCPR" class="border-t border-gray-200 pt-4 dark:border-dark-600">
           <div class="mb-3 flex items-center justify-between">
             <div>
               <label class="input-label mb-0">{{ t('admin.accounts.poolMode') }}</label>
@@ -3615,7 +3626,7 @@
 
       <!-- OpenAI WS Mode 三态（off/ctx_pool/passthrough） -->
       <div
-        v-if="form.platform === 'openai' && (accountCategory === 'oauth-based' || accountCategory === 'apikey')"
+        v-if="!isCPR && form.platform === 'openai' && (accountCategory === 'oauth-based' || accountCategory === 'apikey')"
         data-testid="create-openai-ws-mode"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
@@ -3860,6 +3871,17 @@
           </button>
         </div>
       </div>
+
+      <label
+        v-if="!isCPR && form.platform === 'openai' && accountCategory === 'apikey' && isCustomOpenAIBaseUrl(apiKeyBaseUrl)"
+        class="flex items-start gap-2 border-t border-gray-200 pt-4 dark:border-dark-600"
+      >
+        <input v-model="openAICPRSessionHeaders" type="checkbox" data-testid="create-openai-cpr-session-headers" class="mt-1 rounded border-gray-300 text-primary-600" />
+        <span>
+          <span class="input-label mb-0">{{ t('admin.accounts.openai.cprSessionHeaders') }}</span>
+          <span class="mt-1 block text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.openai.cprSessionHeadersDesc') }}</span>
+        </span>
+      </label>
 
       <!-- OpenAI API Key 忽略上游 default 档位降级开关 -->
       <div
@@ -4109,11 +4131,13 @@
           </div>
           <div class="w-56">
             <Select
+              v-if="!isCPR"
               v-model="openAIResponsesMode"
               :options="openAIResponsesModeOptions"
               :disabled="!openAITextGenerationCapabilityEnabled"
               data-testid="openai-responses-mode-select"
             />
+            <span v-else class="text-sm font-medium">Responses · HTTP/SSE</span>
           </div>
         </div>
         <p
@@ -4252,6 +4276,7 @@
           </HelpTooltip>
         </div>
 
+        <p v-if="isCPR" class="input-hint">{{ t('admin.accounts.openai.cprDedicatedGroup') }}</p>
         <!-- Group Selection - 仅标准模式显示 -->
         <GroupSelector
           v-model="form.group_ids"
@@ -4808,6 +4833,7 @@ const withAccountExtraSettings = (extra?: Record<string, unknown>): Record<strin
 }
 
 const baseUrlHint = computed(() => {
+  if (isCPR.value) return t('admin.accounts.openai.cprBaseUrl')
   if (form.platform === 'openai') return t('admin.accounts.openai.baseUrlHint')
   if (form.platform === 'gemini') return t('admin.accounts.gemini.baseUrlHint')
   if (form.platform === 'grok') return ''
@@ -4815,6 +4841,7 @@ const baseUrlHint = computed(() => {
 })
 
 const apiKeyHint = computed(() => {
+  if (isCPR.value) return t('admin.accounts.openai.cprClientKey')
   if (form.platform === 'openai') return t('admin.accounts.openai.apiKeyHint')
   if (form.platform === 'gemini') return t('admin.accounts.gemini.apiKeyHint')
   // Grok 与多协议供应商没有对应的说明文案；通用文案指 Claude Console Key。
@@ -4824,6 +4851,7 @@ const apiKeyHint = computed(() => {
 
 // Base URL / API Key 占位符：国产供应商随账号类型变化。
 const apiKeyBaseUrlPlaceholder = computed(() => {
+  if (isCPR.value) return 'https://cpr.example.com/v1'
   if (isMultiProtocolPlatform.value) {
     const mode = form.platform === 'opencode_go' ? openCodeAccountMode.value : accountMode.value
     return defaultCNBaseUrl(form.platform, mode, apiProtocol.value) || 'https://api.example.com'
@@ -5418,8 +5446,24 @@ const openaiPassthroughModelFilterEnabled = ref(false)
 // OpenAI Codex namespace 工具摊平兼容开关（仅 OAuth），缺省关闭即原样保留
 const openaiFlattenNamespacesEnabled = ref(false)
 const openAILongContextBillingEnabled = ref(false)
+const isCPR = ref(false)
+function selectOpenAIKey(cpr: boolean) {
+  accountCategory.value = 'apikey'
+  if (isCPR.value === cpr) return
+  providerImportMode.value = false
+  providerSelection.value = null
+  apiKeyValue.value = ''
+  isCPR.value = cpr
+  if (cpr) {
+    upstreamBillingAutoProbeEnabled.value = false
+    upstreamGroupSyncEnabled.value = false
+  }
+  apiKeyBaseUrl.value = cpr ? '' : 'https://api.openai.com'
+}
+const openAICPRSessionHeaders = ref(false)
 const openAIIgnoreDefaultServiceTierDowngradeEnabled = ref(false)
 watch(apiKeyBaseUrl, () => {
+  openAICPRSessionHeaders.value = false
   openAIIgnoreDefaultServiceTierDowngradeEnabled.value = false
 }, { flush: 'sync' })
 const ignoreDefaultTierDowngrade = computed<boolean>(() =>
@@ -6046,6 +6090,12 @@ watch(
       videoAudio.value = false
     }
     if (platform !== 'openai' || category !== 'apikey') {
+      if (isCPR.value) {
+        isCPR.value = false
+        apiKeyValue.value = ''
+        if (platform === 'openai') apiKeyBaseUrl.value = 'https://api.openai.com'
+      }
+      openAICPRSessionHeaders.value = false
       openAIIgnoreDefaultServiceTierDowngradeEnabled.value = false
     }
     if (platform !== 'anthropic' || category !== 'apikey') {
@@ -6536,6 +6586,7 @@ const resetForm = () => {
   apiProtocol.value = 'adaptive'
   openCodeGoProtocolRules.value = cloneOpenCodeGoProtocolRules(defaultOpenCodeProtocolRules('zen'))
   adaptiveBaseUrls.value = { chat_completions: '', anthropic: '', responses: '' }
+  isCPR.value = false
   apiKeyBaseUrl.value = 'https://api.anthropic.com'
   providerImportMode.value = false
   providerSelection.value = null
@@ -6582,6 +6633,7 @@ const resetForm = () => {
   interceptWarmupRequests.value = false
   autoPauseOnExpired.value = true
   copilotSDKEnabled.value = false
+  openAICPRSessionHeaders.value = false
   openaiPassthroughEnabled.value = false
   openaiPassthroughModelFilterEnabled.value = false
   openaiFlattenNamespacesEnabled.value = false
@@ -6698,8 +6750,9 @@ const buildOpenAIExtra = (base?: Record<string, unknown>): Record<string, unknow
       strict: true
     })
   } else if (accountCategory.value === 'apikey') {
-    extra.openai_apikey_responses_websockets_v2_mode = openaiAPIKeyResponsesWebSocketV2Mode.value
-    extra.openai_apikey_responses_websockets_v2_enabled = isOpenAIWSModeEnabled(openaiAPIKeyResponsesWebSocketV2Mode.value)
+    const wsMode = isCPR.value ? OPENAI_WS_MODE_HTTP_BRIDGE : openaiAPIKeyResponsesWebSocketV2Mode.value
+    extra.openai_apikey_responses_websockets_v2_mode = wsMode
+    extra.openai_apikey_responses_websockets_v2_enabled = isOpenAIWSModeEnabled(wsMode)
   }
   if (form.type === 'oauth' && openaiOAuthWSSSEAcceleration.value) {
     extra.openai_oauth_ws_sse_acceleration = true
@@ -6736,6 +6789,12 @@ const buildOpenAIExtra = (base?: Record<string, unknown>): Record<string, unknow
     extra.openai_response_tier_billing_enabled = true
   } else {
     delete extra.openai_response_tier_billing_enabled
+  }
+  if (accountCategory.value === 'apikey' && isCustomOpenAIBaseUrl(apiKeyBaseUrl.value) && (isCPR.value || openAICPRSessionHeaders.value)) {
+    extra.openai_cpr_session_headers = true
+    if (isCPR.value) extra.openai_cpr_user_routing = true
+  } else {
+    delete extra.openai_cpr_session_headers
   }
   if (accountCategory.value === 'apikey' && ignoreDefaultTierDowngrade.value) {
     extra[OPENAI_IGNORE_DEFAULT_SERVICE_TIER_DOWNGRADE_EXTRA_KEY] = true
@@ -6781,7 +6840,9 @@ const buildOpenAIExtra = (base?: Record<string, unknown>): Record<string, unknow
     delete extra.openai_compact_mode
   }
 
-  if (
+  if (isCPR.value) {
+    extra.openai_responses_mode = 'force_responses'
+  } else if (
     accountCategory.value === 'apikey' &&
     openAITextGenerationCapabilityEnabled.value &&
     openAIResponsesMode.value !== 'auto'
@@ -7137,6 +7198,14 @@ const handleSubmit = async () => {
     return
   }
 
+  if (isCPR.value && !form.group_ids.length) {
+    appStore.showError(t('admin.accounts.openai.cprDedicatedGroup'))
+    return
+  }
+  if (isCPR.value && !isCustomOpenAIBaseUrl(apiKeyBaseUrl.value)) {
+    appStore.showError(t('admin.accounts.openai.cprBaseUrl'))
+    return
+  }
   // For apikey type, create directly
   if (providerImportMode.value && !providerSelection.value) { appStore.showError(t('matureProviders.selectKeyRequired')); return }
   if (!providerImportMode.value && !apiKeyValue.value.trim()) {
@@ -7239,7 +7308,7 @@ const handleSubmit = async () => {
   }
 
   // Add pool mode if enabled
-  if (poolModeEnabled.value) {
+  if (!isCPR.value && poolModeEnabled.value) {
     credentials.pool_mode = true
     credentials.pool_mode_retry_count = normalizePoolModeRetryCount(poolModeRetryCount.value)
     const parsedRetryStatusCodes = parsePoolModeRetryStatusCodes(poolModeRetryStatusCodesInput.value)
@@ -7285,8 +7354,8 @@ const handleSubmit = async () => {
     ...form,
     group_ids: form.group_ids,
     extra: withAccountExtraSettings(extra),
-    upstream_billing_probe_enabled: upstreamBillingAutoProbeEnabled.value,
-    upstream_billing_group_sync_enabled: upstreamGroupSyncEnabled.value,
+    upstream_billing_probe_enabled: !isCPR.value && upstreamBillingAutoProbeEnabled.value,
+    upstream_billing_group_sync_enabled: !isCPR.value && upstreamGroupSyncEnabled.value,
     auto_pause_on_expired: autoPauseOnExpired.value
   })
 }

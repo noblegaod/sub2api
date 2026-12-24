@@ -203,6 +203,9 @@ func (s *OpenAIGatewayService) buildOpenAIWSHeaders(
 	// 握手头是连接级的：按连接作用域解析变量（不含 request_id），连接池再按
 	// 上报身份分桶（见 normalizeOpenAIWSHandshakeCompatibility）。
 	account.ApplyHeaderOverridesWithContext(withHeaderOverrideConnectionScope(ctx), headers)
+	if err := applyOpenAICPRSessionHeaders(c, account, headers); err != nil {
+		return nil, sessionResolution, err
+	}
 	setOpenAICodexRoutingHint(headers, account, routingModel, routingServiceTier)
 	logOpenAIRoutingDiagnostics(
 		ctx,

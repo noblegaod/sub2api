@@ -168,6 +168,7 @@ export async function getGroupStats(params?: GroupStatsParams): Promise<GroupSta
 }
 
 export interface UserBreakdownParams {
+  timezone?: string
   start_date?: string
   end_date?: string
   group_id?: number

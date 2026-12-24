@@ -175,10 +175,19 @@ func opsInsertErrorLogArgs(input *service.OpsInsertErrorLogInput) []any {
 }
 
 func opsReportMetadataJSON(input *service.OpsInsertErrorLogInput) any {
-	if input.ClientStatusCode == nil && !input.StreamError && input.ErrorCode == "" {
+	if input.GatewayInFlight <= 0 && input.RequestBytes <= 0 && input.KeyConcurrencyLimit <= 0 && input.ClientStatusCode == nil && !input.StreamError && input.ErrorCode == "" {
 		return nil
 	}
 	metadata := map[string]any{"stream_error": input.StreamError}
+	if input.GatewayInFlight > 0 {
+		metadata["gateway_in_flight"] = input.GatewayInFlight
+	}
+	if input.RequestBytes > 0 {
+		metadata["request_bytes"] = input.RequestBytes
+	}
+	if input.KeyConcurrencyLimit > 0 {
+		metadata["key_limit"] = input.KeyConcurrencyLimit
+	}
 	if input.ClientStatusCode != nil && *input.ClientStatusCode >= 100 && *input.ClientStatusCode <= 599 {
 		metadata["wire_status"] = *input.ClientStatusCode
 	}

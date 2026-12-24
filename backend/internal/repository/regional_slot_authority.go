@@ -17,7 +17,10 @@ func NewRegionalSlotAuthority(db *sql.DB) *slots.Primary {
 		var query string
 		switch r.Kind {
 		case "account":
-			query = `SELECT CASE WHEN EXISTS (SELECT 1 FROM account_performance_monitors m WHERE m.account_id=accounts.id AND m.paused) THEN 0 ELSE concurrency END FROM accounts WHERE id=$1 AND deleted_at IS NULL AND status='active' AND schedulable=true FOR SHARE`
+			query = `SELECT CASE WHEN g.phase='cooldown' OR EXISTS (SELECT 1 FROM account_performance_monitors m WHERE m.account_id=a.id AND m.paused)
+ THEN 0 ELSE least(a.concurrency,g.cap) END FROM accounts a
+ LEFT JOIN account_monitor_guard g ON g.account_id=a.id AND g.until_at>now()
+ WHERE a.id=$1 AND a.deleted_at IS NULL AND a.status='active' AND a.schedulable=true FOR SHARE OF a`
 		case "user":
 			query = `SELECT concurrency FROM users WHERE id=$1 AND deleted_at IS NULL AND status='active' FOR SHARE`
 		case "api_key":

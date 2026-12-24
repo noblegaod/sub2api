@@ -97,7 +97,7 @@ type openAIWSHandshakeCompatibilityKey struct {
 	// API-key gateways may bind these identities to the socket at upgrade.
 	// Fingerprint settings control generated identities, not whether an
 	// already sent identity can be silently replaced on a pooled socket.
-	apiKeySessionHeaders [6]string
+	apiKeySessionHeaders [8]string
 	timezoneMode         string
 	timezoneHeaders      [3]string
 	anchorScope          string
@@ -2565,7 +2565,7 @@ func normalizeOpenAIWSHandshakeCompatibility(account *Account, headers http.Head
 		timezoneHeaders:  [3]string{headers.Get("Oai-Client-Timezone"), headers.Get("X-Openai-Timezone"), headers.Get("X-Timezone")},
 	}
 	if account != nil && account.Type == AccountTypeAPIKey {
-		for i, name := range [...]string{"session-id", "session_id", "thread-id", "thread_id", "conversation_id", "conversation-id"} {
+		for i, name := range [...]string{"session-id", "session_id", "thread-id", "thread_id", "conversation_id", "conversation-id", "x-sub2api-user-id", "x-sub2api-key-id"} {
 			key.apiKeySessionHeaders[i] = normalizeOpenAIWSStableIdentityHeader(headers, name)
 		}
 	}

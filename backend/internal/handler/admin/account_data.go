@@ -111,6 +111,73 @@ func buildBPSProxyKey(protocol, host string, port int, username, password string
 	return fmt.Sprintf("bps-proxy-v1:%x", sha256.Sum256(tuple))
 }
 
+// 仅显式选择带凭据迁移时附加允许的字段，配置清单保持无凭据。
+type cprMigrationEntry struct {
+	ID           int64             `json:"id"`
+	Name         string            `json:"name"`
+	Kind         string            `json:"kind"`
+	Concurrency  int               `json:"concurrency"`
+	Groups       []string          `json:"groups"`
+	Active       bool              `json:"active"`
+	Proxy        bool              `json:"proxy"`
+	ReviewRules  bool              `json:"review_rules"`
+	Skip         string            `json:"skip,omitempty"`
+	Credentials  map[string]string `json:"credentials,omitempty"`
+	RefreshOwner string            `json:"refresh_owner,omitempty"`
+}
+
+func cprMigrationEntries(ids []int64, accounts []service.Account, withCredentials bool) []cprMigrationEntry {
+	byID := make(map[int64]*service.Account, len(accounts))
+	for i := range accounts {
+		byID[accounts[i].ID] = &accounts[i]
+	}
+	rows := make([]cprMigrationEntry, 0, len(ids))
+	for _, id := range ids {
+		row := cprMigrationEntry{ID: id, Groups: []string{}}
+		a := byID[id]
+		switch {
+		case a == nil:
+			row.Skip = "missing"
+		case a.IsShadow():
+			row.Skip = "shadow"
+		case a.Platform != service.PlatformOpenAI || (a.Type != service.AccountTypeOAuth && a.Type != service.AccountTypeAPIKey):
+			row.Skip = "unsupported"
+		case a.HasManagedOpenAIConnections() || a.IsExcelOAuth() || a.IsSIWCEnabled() || a.IsOpenAIPersonalAccessToken() || a.IsOpenAIAgentIdentity() || a.Extra[service.OpenAICPRSessionHeadersKey] == true:
+			row.Skip = "special"
+		default:
+			row.Name, row.Kind, row.Concurrency = a.Name, a.Type, a.Concurrency
+			row.Active = a.Status == service.StatusActive && a.Schedulable
+			row.Proxy = a.ProxyID != nil || a.OpenAIProxyMode() != service.OpenAIProxyModeSingle
+			row.ReviewRules = a.IsHeaderOverrideEnabled() || len(a.GetModelMapping()) > 0
+			if withCredentials {
+				if row.Kind == service.AccountTypeOAuth && a.GetOpenAIRefreshToken() != "" {
+					row.RefreshOwner = "sub2api"
+					if a.CPRManagesOAuth() {
+						row.RefreshOwner = "cpr"
+					}
+				}
+				fields := []string{"email", "access_token", "refresh_token", "id_token", "expires_at"}
+				if row.Kind == service.AccountTypeAPIKey {
+					fields = []string{"api_key", "base_url", "api_protocol"}
+				}
+				row.Credentials = make(map[string]string)
+				for _, field := range fields {
+					if value := a.GetCredential(field); value != "" {
+						row.Credentials[field] = value
+					}
+				}
+			}
+			for _, g := range a.Groups {
+				if g != nil {
+					row.Groups = append(row.Groups, g.Name)
+				}
+			}
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
 func (h *AccountHandler) ExportData(c *gin.Context) {
 	ctx := c.Request.Context()
 
@@ -120,9 +187,35 @@ func (h *AccountHandler) ExportData(c *gin.Context) {
 		return
 	}
 
+	format := c.Query("format")
+	if format != "" && format != "cpr" && format != "cpr-accounts" {
+		response.BadRequest(c, "unsupported export format")
+		return
+	}
+	if format != "" {
+		if _, observer := service.ObserverGroupIDs(ctx); observer {
+			response.Forbidden(c, "admin only")
+			return
+		}
+		if len(selectedIDs) == 0 || len(selectedIDs) > 200 {
+			response.BadRequest(c, "select 1 to 200 accounts")
+			return
+		}
+	}
 	accounts, err := h.resolveExportAccounts(ctx, selectedIDs, c)
 	if err != nil {
 		response.ErrorFrom(c, err)
+		return
+	}
+
+	if format != "" {
+		c.Header("Cache-Control", "no-store")
+		kind := "sub2api-cpr-config"
+		if format == "cpr-accounts" {
+			kind = "sub2api-cpr-accounts"
+		}
+		entries := cprMigrationEntries(selectedIDs, accounts, format == "cpr-accounts")
+		response.Success(c, gin.H{"type": kind, "version": 1, "entries": entries})
 		return
 	}
 

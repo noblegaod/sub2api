@@ -2773,6 +2773,11 @@ func TestOpenAIResponses_APIKeyPassthroughPoolAuthFailureRetriesThenSwitchesToHe
 }
 
 func TestOpenAIResponses_APIKeyPassthroughSSERateLimitUsesConfiguredPoolRetry(t *testing.T) {
+	t.Run("ordinary", func(t *testing.T) { checkOpenAIPoolRetry(t, false) })
+	t.Run("CPR_owns_retries", func(t *testing.T) { checkOpenAIPoolRetry(t, true) })
+}
+
+func checkOpenAIPoolRetry(t *testing.T, cpr bool) {
 	gin.SetMode(gin.TestMode)
 	groupID := int64(4204)
 	accounts := []service.Account{
@@ -2796,6 +2801,10 @@ func TestOpenAIResponses_APIKeyPassthroughSSERateLimitUsesConfiguredPoolRetry(t 
 
 	for i := range accounts {
 		accounts[i].GroupIDs = []int64{groupID}
+	}
+	if cpr {
+		accounts[0].Extra[service.OpenAICPRSessionHeadersKey] = true
+		accounts[0].Extra[service.OpenAICPRUserRoutingKey] = true
 	}
 	accountRepo := &openAIWSFailoverHandlerAccountRepoStub{accounts: accounts}
 	upstream := &openAIHTTPPassthroughSSERateLimitUpstream{}
@@ -2844,7 +2853,7 @@ func TestOpenAIResponses_APIKeyPassthroughSSERateLimitUsesConfiguredPoolRetry(t 
 	c.Request.Header.Set("Content-Type", "application/json")
 	c.Set(string(middleware.ContextKeyAPIKey), &service.APIKey{
 		AllowLongContext: true,
-		ID:               1804, GroupID: &groupID,
+		ID:               1804, UserID: 1704, GroupID: &groupID,
 		User:  &service.User{ID: 1704, Status: service.StatusActive},
 		Group: &service.Group{ID: groupID, Platform: service.PlatformOpenAI, Status: service.StatusActive},
 	})
@@ -2852,7 +2861,11 @@ func TestOpenAIResponses_APIKeyPassthroughSSERateLimitUsesConfiguredPoolRetry(t 
 
 	h.Responses(c)
 
-	require.Equal(t, []int64{9912, 9912}, upstream.calls())
+	if cpr {
+		require.Equal(t, []int64{9912}, upstream.calls())
+	} else {
+		require.Equal(t, []int64{9912, 9912}, upstream.calls())
+	}
 	require.Equal(t, http.StatusTooManyRequests, rec.Code)
 	require.Equal(t, "1", rec.Header().Get("Retry-After"))
 	require.Equal(t, "rate_limit_error", gjson.GetBytes(rec.Body.Bytes(), "error.type").String())

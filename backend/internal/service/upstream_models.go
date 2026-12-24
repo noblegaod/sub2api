@@ -1364,6 +1364,14 @@ func (s *AccountTestService) buildOpenAIUpstreamModelsRequest(ctx context.Contex
 	if account.Platform != PlatformOpenAI || isOpenCodeZenBaseURL(account.GetOpenAIFormatBaseURL()) {
 		return buildOpenAIAPIKeyModelsRequest(ctx, account, s.validateUpstreamBaseURL)
 	}
+	if isInternalCPRBaseURL(account.GetOpenAIFormatBaseURL()) {
+		if err := account.validateInternalCPR(s.cfg); err != nil {
+			return nil, err
+		}
+		return buildOpenAIAPIKeyModelsRequest(WithHTTPUpstreamRedirectsDisabled(ctx), account, func(string) (string, error) {
+			return internalCPRBaseURL, nil
+		})
+	}
 	return buildOpenAIAPIKeyCodexModelsRequest(ctx, account, s.validateUpstreamBaseURL)
 }
 

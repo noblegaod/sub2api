@@ -1988,7 +1988,7 @@ func (s *OpenAIGatewayService) fetchNativeCodexModelsManifestWithPolicy(ctx cont
 		if authToken == "" {
 			return nil, infraerrors.New(http.StatusBadGateway, "OPENAI_CODEX_MODELS_API_KEY_MISSING", "account has no API key for the Codex models upstream")
 		}
-		normalizedBaseURL, validateErr := s.validateUpstreamBaseURL(baseURL)
+		normalizedBaseURL, validateErr := s.validateAccountBaseURL(credAccount, baseURL)
 		if validateErr != nil {
 			return nil, infraerrors.Newf(http.StatusBadGateway, "OPENAI_CODEX_MODELS_API_KEY_UPSTREAM_INVALID", "invalid Codex models upstream base URL: %v", validateErr)
 		}
@@ -2300,6 +2300,12 @@ func (s *OpenAIGatewayService) fetchOpenAIModelsUpstream(ctx context.Context, re
 			return nil, infraerrors.New(http.StatusInternalServerError, "OPENAI_CODEX_MODELS_UPSTREAM_NOT_CONFIGURED", "Codex models upstream HTTP client is not configured")
 		}
 		req = req.WithContext(WithHTTPUpstreamProfile(req.Context(), HTTPUpstreamProfileOpenAI))
+		if request.credentialAccount.UsesCPRUserRouting() && isInternalCPRBaseURL(request.credentialAccount.GetOpenAIBaseURL()) {
+			if request.proxyURL != "" {
+				return nil, errors.New("internal CPR catalog requires a direct connection")
+			}
+			req = req.WithContext(WithHTTPUpstreamRedirectsDisabled(req.Context()))
+		}
 		resp, err = s.httpUpstream.Do(req, request.proxyURL, request.accountID, request.accountConcurrency)
 	} else {
 		handled := false

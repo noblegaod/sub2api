@@ -207,6 +207,75 @@ func TestOpenAICPRAdminProbeOnlyChecksFreshCatalog(t *testing.T) {
 	require.Equal(t, 2, calls)
 }
 
+func TestOpenAICPRAdminDefaultAndInternalCatalog(t *testing.T) {
+	account := newCodexModelsAPIKeyTestAccount("http://codex-proxy-rs:8080/v1")
+	account.Extra = map[string]any{OpenAICPRSessionHeadersKey: true, OpenAICPRUserRoutingKey: true}
+	repo := &stubOpenAIAccountRepo{accounts: []Account{*account}}
+	calls := 0
+	gateway := newCodexModelsAPIKeyTestService(&codexModelsHTTPUpstreamStub{do: func(req *http.Request, proxy string, _ int64, _ int) (*http.Response, error) {
+		calls++
+		require.Equal(t, http.MethodGet, req.Method)
+		require.Equal(t, "http://codex-proxy-rs:8080/v1/models", req.URL.String())
+		require.Empty(t, proxy)
+		require.True(t, HTTPUpstreamRedirectsDisabled(req.Context()))
+		require.Empty(t, req.Header.Get("X-Sub2api-User-Id"))
+		return ordinaryModelsUpstreamResponse(`{"data":[{"id":"model"}]}`), nil
+	}})
+	gateway.cfg.Security.URLAllowlist.AllowCPRInternalHTTP = true
+	svc := &AccountTestService{accountRepo: repo, openaiGatewayService: gateway, cfg: gateway.cfg}
+	for _, mode := range []string{"", "default", "cpr_catalog"} {
+		c, _ := newTestContext()
+		require.NoError(t, svc.TestAccountConnection(c, account.ID, "model", "", mode, AccountTestOptions{AdminConnectivity: true}))
+		require.True(t, IsGatewayAccountTest(c.Request.Context()))
+	}
+	// 后台模型探测不应拿目录检查冒充成功。
+	c, _ := newTestContext()
+	require.Error(t, svc.TestAccountConnection(c, account.ID, "model", "", AccountTestModeDefault))
+	require.Equal(t, 3, calls)
+}
+
+func TestOpenAICPRInternalEndpointOnly(t *testing.T) {
+	svc := newOpenAIImageGenerationControlTestService(&httpUpstreamRecorder{})
+	c, _ := newOpenAIImageGenerationControlTestContext(true, "client")
+	c.Set("api_key", &APIKey{ID: 7, UserID: 42})
+	a := newOpenAIImageGenerationControlTestAccount()
+	a.Extra = map[string]any{OpenAICPRSessionHeadersKey: true, OpenAICPRUserRoutingKey: true}
+	a.Credentials["base_url"] = "http://codex-proxy-rs:8080/v1"
+	build := func(passthrough bool) (*http.Request, error) {
+		if passthrough {
+			return svc.buildUpstreamRequestOpenAIPassthrough(c.Request.Context(), c, a, []byte(`{"model":"test"}`), "")
+		}
+		return svc.buildUpstreamRequest(c.Request.Context(), c, a, []byte(`{"model":"test"}`), "", true, "", true)
+	}
+	_, err := build(false)
+	require.Error(t, err)
+	svc.cfg.Security.URLAllowlist.AllowCPRInternalHTTP = true
+	for _, pass := range []bool{false, true} {
+		req, err := build(pass)
+		require.NoError(t, err)
+		require.Equal(t, "http://codex-proxy-rs:8080/v1/responses", req.URL.String())
+		require.Equal(t, "42", req.Header.Get("X-Sub2api-User-Id"))
+	}
+	for _, raw := range []string{"http://codex-proxy-rs:8081/v1", "http://codex-proxy-rs:8080/v1?x=1", "http://codex-proxy-rs:8080@outside.example/v1", "http://127.0.0.1:8080/v1", "http://codex-proxy-rs:8080/other"} {
+		a.Credentials["base_url"] = raw
+		_, err = build(true)
+		require.Error(t, err)
+	}
+	a.Credentials["base_url"] = "http://codex-proxy-rs:8080/v1"
+	a.Extra[OpenAICPRUserRoutingKey] = false
+	_, err = build(false)
+	require.Error(t, err)
+	a.Extra[OpenAICPRUserRoutingKey] = true
+	proxy := int64(5)
+	a.ProxyID = &proxy
+	_, err = build(true)
+	require.Error(t, err)
+	a.ProxyID = nil
+	svc.cfg.Security.URLAllowlist.Enabled = true
+	_, err = build(false)
+	require.Error(t, err)
+}
+
 func TestOpenAICPRHandshakeIsolation(t *testing.T) {
 	account := newOpenAIImageGenerationControlTestAccount()
 	header := make(http.Header)

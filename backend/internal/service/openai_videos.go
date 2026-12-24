@@ -431,7 +431,7 @@ func (s *OpenAIGatewayService) ForwardOpenAIVideo(
 	if account.Platform == PlatformQwen {
 		return s.forwardWanVideo(ctx, c, account, endpoint, taskID, upstreamTaskID, body, info)
 	}
-	base, err := s.validateUpstreamBaseURL(account.GetCredential("base_url"))
+	base, err := s.validateAccountBaseURL(account, account.GetCredential("base_url"))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -510,6 +510,9 @@ func (s *OpenAIGatewayService) ForwardOpenAIVideo(
 		req.Header.Set("X-Request-ID", dispatch.TaskID)
 		// Even an upstream idempotency header must not make a POST transport-replayable.
 		req.GetBody = nil
+	}
+	if isInternalCPRBaseURL(base) {
+		req = req.WithContext(WithHTTPUpstreamRedirectsDisabled(req.Context()))
 	}
 	resp, err := s.httpUpstream.Do(req, proxy, account.ID, account.Concurrency)
 	SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(start).Milliseconds())

@@ -1500,10 +1500,11 @@ func (h *AccountHandler) Test(c *gin.Context) {
 	_ = c.ShouldBindJSON(&req)
 
 	opts := service.AccountTestOptions{
-		ImageDataURL: req.ImageDataURL,
-		AudioDataURL: req.AudioDataURL,
-		GroupID:      req.GroupID,
-		Platform:     req.Platform,
+		AdminConnectivity: true,
+		ImageDataURL:      req.ImageDataURL,
+		AudioDataURL:      req.AudioDataURL,
+		GroupID:           req.GroupID,
+		Platform:          req.Platform,
 	}
 
 	// Use AccountTestService to test the account with SSE streaming

@@ -72,7 +72,9 @@ func (s *OpenAIGatewayService) fetchNativeOpenAIModelsListWithPolicy(ctx context
 		}
 		return &OpenAIModelsResponse{Body: body, ETag: codexModelsManifestBodyETag(body)}, nil
 	}
-	req, err := buildOpenAIAPIKeyModelsRequest(ctx, credentialAccount, s.validateUpstreamBaseURL)
+	req, err := buildOpenAIAPIKeyModelsRequest(ctx, credentialAccount, func(raw string) (string, error) {
+		return s.validateAccountBaseURL(credentialAccount, raw)
+	})
 	if err != nil {
 		return nil, infraerrors.Newf(http.StatusBadGateway, "OPENAI_MODELS_REQUEST_INVALID", "cannot build upstream model list request: %v", err)
 	}

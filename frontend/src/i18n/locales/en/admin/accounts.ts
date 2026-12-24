@@ -1069,6 +1069,8 @@ export default {
         cprProbeSuccess: 'CPR catalog accessible. Generation was not tested.',
         cprRefreshOwner: 'CPR manages OAuth refresh',
         cprRefreshHelp: 'Saving stops Sub2API scheduling, primary token refresh and automatic sign-in, including use by shadows. Drain active requests before exporting. To revert, reauthorize and enable scheduling again.',
+        cprInternalUrl: 'Use the private CPR address (requires the dedicated network and no proxy)',
+        cprGroupOccupied: 'Existing accounts in {groups}. Use an empty group unless the CPR URL and Client Key are identical.',
         cprDedicatedGroup: 'Select a dedicated group for CPR. Keep direct accounts and other Client Keys in separate groups.',
         cprChannel: 'Codex Proxy · User routing',
         cprBaseUrl: 'Enter the CPR Base URL, e.g. https://cpr.example.com/v1. Select Sub2API user routing and the dedicated key in CPR.',

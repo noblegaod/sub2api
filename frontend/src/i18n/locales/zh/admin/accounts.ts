@@ -1193,6 +1193,8 @@ export default {
         cprProbeSuccess: 'CPR 模型目录可访问，未测试模型生成。',
         cprRefreshOwner: '由 CPR 管理 OAuth 刷新',
         cprRefreshHelp: '保存后停止此账号在 Sub2API 的调度、主令牌刷新和自动重登，同时停止依赖它的影子账号。请等待现有请求结束再导出。取消交接后需重新授权并开启调度。',
+        cprInternalUrl: '使用 CPR 内网地址（需启用专用网络，请勿设置代理）',
+        cprGroupOccupied: '分组「{groups}」已有账号。仅相同 CPR 地址和 Client Key 可共用，否则请改选空分组。',
         cprDedicatedGroup: '请为 CPR 选择专用分组，避免与直连账号或使用其他 Client Key 的渠道混用。',
         cprChannel: 'Codex Proxy · 按用户路由',
         cprBaseUrl: '填写 CPR 服务的自定义 Base URL，如 https://cpr.example.com/v1。请在 CPR 会话路由选择「Sub2API 用户」并指定专用密钥。',

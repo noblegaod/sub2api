@@ -148,6 +148,8 @@
                       : 'https://api.anthropic.com'
             "
           />
+          <button v-if="openAICPRUserRouting" type="button" data-testid="cpr-internal-url" class="input-hint text-primary-600 dark:text-primary-400"
+            @click="editBaseUrl = internalCPRBaseURL">{{ t('admin.accounts.openai.cprInternalUrl') }}</button>
           <p v-if="baseUrlHint" class="input-hint">{{ baseUrlHint }}</p>
           <GrokBaseUrlPresets
             v-if="editingAccount.platform === 'grok'"
@@ -5076,7 +5078,10 @@ watch(openAICPRSessionHeaders, enabled => {
   if (!enabled) openAICPRUserRouting.value = false
 }, { flush: 'sync' })
 const openAIIgnoreDefaultServiceTierDowngradeEnabled = ref(false)
-watch(editBaseUrl, () => {
+const internalCPRBaseURL = 'http://codex-proxy-rs:8080/v1'
+watch(editBaseUrl, (url) => {
+  // 只保留已开启的 CPR 用户路由；切换到其他上游仍清除身份头。
+  if (openAICPRUserRouting.value && url.trim().replace(/\/$/, '') === internalCPRBaseURL) return
   openAICPRSessionHeaders.value = false
   openAIIgnoreDefaultServiceTierDowngradeEnabled.value = false
 }, { flush: 'sync' })

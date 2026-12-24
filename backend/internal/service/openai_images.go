@@ -1075,7 +1075,7 @@ func (s *OpenAIGatewayService) buildOpenAIImagesRequest(
 	}
 	baseURL := account.GetOpenAIBaseURL()
 	if baseURL != "" {
-		validatedURL, err := s.validateUpstreamBaseURL(baseURL)
+		validatedURL, err := s.validateAccountBaseURL(account, baseURL)
 		if err != nil {
 			return nil, err
 		}

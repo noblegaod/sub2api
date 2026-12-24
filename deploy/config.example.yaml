@@ -243,6 +243,9 @@ security:
     # Allow http:// URLs when allowlist is disabled (default: true; set to false to require https)
     # 白名单禁用时是否允许 http:// URL（默认: true，设为 false 则仅允许 https）
     allow_insecure_http: true
+    # 仅在独立 Docker 网络中启用 CPR 用户路由 http://codex-proxy-rs:8080/v1
+    # 需要关闭 URL 白名单，普通上游可继续使用 allow_insecure_http: false。
+    allow_cpr_internal_http: false
   response_headers:
     # Enable configurable response header filtering (default: true)
     # 启用可配置的响应头过滤（默认启用，过滤上游敏感响应头）

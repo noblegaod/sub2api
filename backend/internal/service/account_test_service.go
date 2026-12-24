@@ -74,10 +74,11 @@ type TestEvent struct {
 // AccountTestOptions carries optional media for admin connectivity tests.
 // ImageDataURL / AudioDataURL are full data URLs (data:<mime>;base64,...).
 type AccountTestOptions struct {
-	ImageDataURL string
-	AudioDataURL string
-	GroupID      int64
-	Platform     string
+	AdminConnectivity bool
+	ImageDataURL      string
+	AudioDataURL      string
+	GroupID           int64
+	Platform          string
 }
 
 func firstAccountTestOptions(opts []AccountTestOptions) AccountTestOptions {
@@ -485,7 +486,9 @@ func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int
 			return s.sendErrorAndEnd(c, "Independent test target route is unavailable")
 		}
 	}
-	if mode == "cpr_catalog" {
+	// 老版管理页和快捷测试可能不传 mode。只对管理端连通性测试兼容默认模式，
+	// 不把定时模型测试、压缩或质量检测降级成目录探测。
+	if mode == "cpr_catalog" || (testOpts.AdminConnectivity && account.UsesCPRUserRouting() && (mode == "" || mode == AccountTestModeDefault)) {
 		if !account.UsesCPRUserRouting() || s.openaiGatewayService == nil {
 			return s.sendErrorAndEnd(c, "CPR catalog check requires a dedicated CPR channel")
 		}

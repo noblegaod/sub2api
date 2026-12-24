@@ -469,7 +469,7 @@ func (s *OpenAIGatewayService) buildInputTokensUpstreamRequest(
 	targetURL := openaiPlatformAPIInputTokensURL
 	if account.Type == AccountTypeAPIKey {
 		if baseURL := account.GetOpenAIBaseURL(); strings.TrimSpace(baseURL) != "" {
-			validatedURL, err := s.validateUpstreamBaseURL(baseURL)
+			validatedURL, err := s.validateAccountBaseURL(account, baseURL)
 			if err != nil {
 				return nil, err
 			}

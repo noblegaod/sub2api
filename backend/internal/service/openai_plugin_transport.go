@@ -23,6 +23,12 @@ func (s *OpenAIGatewayService) doOpenAIUpstream(request *http.Request, proxyURL 
 		// it does not opt this request into the independent harvest route.
 		proxyURL = openAIAccountProxyURL(account)
 	}
+	if account.UsesCPRUserRouting() && isInternalCPRBaseURL(account.GetOpenAIBaseURL()) {
+		if proxyURL != "" || request.URL.Scheme != "http" || request.URL.Host != "codex-proxy-rs:8080" {
+			return nil, fmt.Errorf("internal CPR requires a direct connection to the configured service")
+		}
+		request = request.WithContext(WithHTTPUpstreamRedirectsDisabled(request.Context()))
+	}
 	if err := verifyDeepseekFileDestination(request.Context(), s.cache, account, request.URL); err != nil {
 		return nil, &deepseekDestinationError{err}
 	}

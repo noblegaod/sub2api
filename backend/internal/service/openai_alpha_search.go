@@ -764,7 +764,7 @@ func (s *OpenAIGatewayService) openAIAlphaSearchURL(account *Account) (string, e
 		if baseURL == "" {
 			return openAIPlatformAlphaSearchURL, nil
 		}
-		validatedURL, err := s.validateUpstreamBaseURL(baseURL)
+		validatedURL, err := s.validateAccountBaseURL(account, baseURL)
 		if err != nil {
 			return "", err
 		}

@@ -2673,6 +2673,19 @@ describe('CreateAccountModal OpenAI ignore default service_tier downgrade', () =
     )
   })
 
+  it('offers the internal address only for CPR and warns before saving an occupied group', async () => {
+    const wrapper = mountModal([{ id: 1, name: 'Existing', platform: 'openai', active_account_count: 1 }])
+    await selectButtonByText(wrapper, 'OpenAI')
+    expect(wrapper.find('[data-testid="cpr-internal-url"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="openai-cpr"]').trigger('click')
+    await wrapper.get('[data-testid="cpr-internal-url"]').trigger('click')
+    expect((wrapper.get('input[placeholder="https://cpr.example.com/v1"]').element as HTMLInputElement).value).toBe('http://codex-proxy-rs:8080/v1')
+    await wrapper.get('[data-testid="select-pricing-groups"]').trigger('click')
+    expect(wrapper.text()).toContain('admin.accounts.openai.cprGroupOccupied')
+    expect(createAccountMock).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('creates a CPR channel with user routing and never reuses its key on a regular endpoint', async () => {
     const wrapper = mountModal()
     await selectButtonByText(wrapper, 'OpenAI')

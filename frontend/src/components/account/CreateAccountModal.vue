@@ -1729,6 +1729,8 @@
             :placeholder="apiKeyBaseUrlPlaceholder"
           />
           <p v-if="baseUrlHint" class="input-hint">{{ baseUrlHint }}</p>
+          <button v-if="isCPR" type="button" data-testid="cpr-internal-url" class="input-hint text-primary-600 dark:text-primary-400"
+            @click="apiKeyBaseUrl = 'http://codex-proxy-rs:8080/v1'">{{ t('admin.accounts.openai.cprInternalUrl') }}</button>
           <GrokBaseUrlPresets
             v-if="form.platform === 'grok'"
             class="mt-2"
@@ -4277,6 +4279,9 @@
         </div>
 
         <p v-if="isCPR" class="input-hint">{{ t('admin.accounts.openai.cprDedicatedGroup') }}</p>
+        <p v-if="isCPR && occupiedCPRGroups" class="text-sm text-amber-700 dark:text-amber-300" role="status">
+          {{ t('admin.accounts.openai.cprGroupOccupied', { groups: occupiedCPRGroups }) }}
+        </p>
         <!-- Group Selection - 仅标准模式显示 -->
         <GroupSelector
           v-model="form.group_ids"
@@ -5447,6 +5452,10 @@ const openaiPassthroughModelFilterEnabled = ref(false)
 const openaiFlattenNamespacesEnabled = ref(false)
 const openAILongContextBillingEnabled = ref(false)
 const isCPR = ref(false)
+const occupiedCPRGroups = computed(() => props.groups
+  .filter(group => form.group_ids.includes(group.id) && (group.active_account_count ?? group.account_count ?? 0) > 0)
+  .map(group => group.name)
+  .join(', '))
 function selectOpenAIKey(cpr: boolean) {
   accountCategory.value = 'apikey'
   if (isCPR.value === cpr) return

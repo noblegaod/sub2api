@@ -634,6 +634,11 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 
 // 保存 CPR 渠道时检查当前分组。只比较同一中继的连接信息，不向错误或日志写入密钥。
 func (s *adminServiceImpl) validateCPRRelayGroups(ctx context.Context, account *Account, groups []int64) error {
+	if isInternalCPRBaseURL(account.GetOpenAIBaseURL()) {
+		if err := account.validateInternalCPR(s.cfg); err != nil {
+			return infraerrors.BadRequest("CPR_INTERNAL_URL_INVALID", err.Error())
+		}
+	}
 	if !account.UsesCPRUserRouting() {
 		return nil
 	}

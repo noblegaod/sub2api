@@ -81,7 +81,7 @@ func (s *OpenAIGatewayService) ForwardEmbeddings(
 		}
 		baseURL = "https://api.openai.com"
 	}
-	validatedURL, err := s.validateUpstreamBaseURL(baseURL)
+	validatedURL, err := s.validateAccountBaseURL(account, baseURL)
 	if err != nil {
 		return nil, fmt.Errorf("invalid base_url: %w", err)
 	}

@@ -24,6 +24,33 @@ import (
 	"github.com/tidwall/sjson"
 )
 
+const internalCPRBaseURL = "http://codex-proxy-rs:8080/v1"
+
+func isInternalCPRBaseURL(raw string) bool {
+	return strings.TrimSuffix(strings.TrimSpace(raw), "/") == internalCPRBaseURL
+}
+
+// 内网例外仅限管理员显式开启的固定服务、端口和路径。已有 URL 白名单优先。
+func (a *Account) validateInternalCPR(cfg *config.Config) error {
+	if !a.UsesCPRUserRouting() || cfg == nil || cfg.Security.URLAllowlist.Enabled || !cfg.Security.URLAllowlist.AllowCPRInternalHTTP {
+		return errors.New("internal CPR URL requires an enabled private CPR channel")
+	}
+	if a.ProxyID != nil || a.Proxy != nil || a.OpenAIProxyMode() != OpenAIProxyModeSingle {
+		return errors.New("internal CPR requires a direct connection without a proxy")
+	}
+	return nil
+}
+
+func (s *OpenAIGatewayService) validateAccountBaseURL(account *Account, raw string) (string, error) {
+	if isInternalCPRBaseURL(raw) {
+		if err := account.validateInternalCPR(s.cfg); err != nil {
+			return "", err
+		}
+		return internalCPRBaseURL, nil
+	}
+	return s.validateUpstreamBaseURL(raw)
+}
+
 func (s *OpenAIGatewayService) validateUpstreamBaseURL(raw string) (string, error) {
 	normalized, err := s.validateOutboundURL(raw)
 	if err != nil {

@@ -104,11 +104,29 @@ func TestOpenAICPRChannelRequiresExplicitGroupAndUsesHTTPBridge(t *testing.T) {
 	input := &CreateAccountInput{Platform: account.Platform, Type: account.Type, Name: "relay", Concurrency: 1,
 		Extra: account.Extra, Credentials: account.Credentials}
 	_, err := admin.CreateAccount(context.Background(), input)
-	require.ErrorContains(t, err, "dedicated CPR group")
+	require.ErrorContains(t, err, "at least one group for CPR")
 	input.GroupIDs = []int64{99}
-	repo.listByGroupData = map[int64][]Account{99: {{ID: 9, Platform: PlatformOpenAI, Type: AccountTypeOAuth}}}
+	direct := Account{ID: 9, Platform: PlatformOpenAI, Type: AccountTypeOAuth}
+	repo.listByGroupData = map[int64][]Account{99: {direct}}
 	_, err = admin.CreateAccount(context.Background(), input)
-	requireApplicationErrorReason(t, err, "CPR_GROUP_CONFLICT")
+	require.NoError(t, err)
+	account.ID = 86
+	repo.listByGroupData = map[int64][]Account{24: {*account}, 15: {direct}, 18: {direct}}
+	groups := []int64{24, 15, 18}
+	require.NoError(t, admin.validateCPRChannel(account, groups))
+	other := newCodexModelsAPIKeyTestAccount(account.GetOpenAIBaseURL())
+	other.Extra = account.Extra
+	other.Credentials["api_key"] = "different-fixture"
+	repo.listByGroupData[18] = append(repo.listByGroupData[18], *other)
+	require.NoError(t, admin.validateCPRChannel(account, groups))
+	other.Credentials["base_url"] = "https://second.example.test/v1"
+	require.NoError(t, admin.validateCPRChannel(account, groups))
+
+	// 新建时已有同组 CPR 渠道不应限制另外一把 Client Key。
+	other.Credentials["base_url"] = account.GetOpenAIBaseURL()
+	repo.listByGroupData[99] = []Account{direct, *other}
+	_, err = admin.CreateAccount(context.Background(), input)
+	require.NoError(t, err)
 	repo.listByGroupData = nil
 	_, err = admin.CreateAccount(context.Background(), input)
 	require.NoError(t, err)

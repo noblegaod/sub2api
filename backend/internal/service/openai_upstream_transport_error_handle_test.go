@@ -541,3 +541,29 @@ func TestHandleOpenAIAccountUpstreamError_RecordsOllamaActivityOnly(t *testing.T
 	_, ok = deferred.lastUsedUpdates.Load(int64(505))
 	require.False(t, ok, "non-Ollama non-2xx must not schedule Ollama activity")
 }
+
+func TestCPRRelayFailureDoesNotDisableChannel(t *testing.T) {
+	repo := &openaiTransportAccountRepoStub{}
+	limits := NewRateLimitService(repo, nil, &config.Config{}, nil, nil)
+	svc := &OpenAIGatewayService{accountRepo: repo, cfg: &config.Config{}, rateLimitService: limits}
+	account := newCodexModelsAPIKeyTestAccount("http://codex-proxy-rs:8080/v1")
+	account.Extra = map[string]any{OpenAICPRSessionHeadersKey: true, OpenAICPRUserRoutingKey: true}
+	ctx := context.Background()
+	for _, pass := range []bool{true, false} {
+		c, _ := newOpenAITransportErrTestContext()
+		failure := &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
+		require.Error(t, svc.handleOpenAIUpstreamTransportError(ctx, c, account, failure, pass))
+		require.Empty(t, repo.tempUnschedCalls)
+		require.False(t, svc.isOpenAIAccountRuntimeBlocked(account))
+	}
+	for _, code := range []int{401, 403, 429, 502, 503, 529} {
+		require.False(t, svc.handleOpenAIAccountUpstreamError(ctx, account, code, nil, nil, "model"))
+		require.False(t, limits.HandleUpstreamError(ctx, account, code, nil, nil))
+		require.Equal(t, ErrorPolicySkipped, limits.CheckErrorPolicy(ctx, account, code, nil))
+	}
+	require.False(t, svc.isOpenAIAccountRuntimeBlocked(account))
+	require.Empty(t, repo.tempUnschedCalls)
+	account.Extra = nil
+	svc.tempUnscheduleOpenAITransportError(ctx, account, "unreachable", time.Minute)
+	require.Len(t, repo.tempUnschedCalls, 1)
+}

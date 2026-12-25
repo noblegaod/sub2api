@@ -170,6 +170,9 @@ func (s *AccountOpsService) SaveConfig(ctx context.Context, c AccountOpsConfig) 
 }
 
 func (s *AccountOpsService) Observe(account *Account, status int, headers http.Header, body []byte) {
+	if account.UsesCPRUserRouting() {
+		return
+	}
 	if s == nil || account == nil || account.ID <= 0 {
 		return
 	}

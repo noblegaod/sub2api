@@ -632,34 +632,14 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 	return account, nil
 }
 
-// 保存 CPR 渠道时检查当前分组。只比较同一中继的连接信息，不向错误或日志写入密钥。
-func (s *adminServiceImpl) validateCPRRelayGroups(ctx context.Context, account *Account, groups []int64) error {
+func (s *adminServiceImpl) validateCPRChannel(account *Account, groups []int64) error {
 	if isInternalCPRBaseURL(account.GetOpenAIBaseURL()) {
 		if err := account.validateInternalCPR(s.cfg); err != nil {
 			return infraerrors.BadRequest("CPR_INTERNAL_URL_INVALID", err.Error())
 		}
 	}
-	if !account.UsesCPRUserRouting() {
-		return nil
-	}
-	if len(groups) == 0 {
-		return infraerrors.BadRequest("CPR_GROUP_REQUIRED", "Choose a dedicated CPR group")
-	}
-	for _, groupID := range groups {
-		members, err := s.accountRepo.ListByGroup(ctx, groupID)
-		if err != nil {
-			return fmt.Errorf("check CPR group %d: %w", groupID, err)
-		}
-		for i := range members {
-			member := &members[i]
-			if member.ID == account.ID || member.CPRManagesOAuth() {
-				continue
-			}
-			if !member.UsesCPRUserRouting() || member.GetOpenAIApiKey() != account.GetOpenAIApiKey() ||
-				strings.TrimRight(member.GetOpenAIBaseURL(), "/") != strings.TrimRight(account.GetOpenAIBaseURL(), "/") {
-				return infraerrors.BadRequest("CPR_GROUP_CONFLICT", fmt.Sprintf("Group %d already contains another upstream. Use a dedicated CPR group.", groupID))
-			}
-		}
+	if account.UsesCPRUserRouting() && len(groups) == 0 {
+		return infraerrors.BadRequest("CPR_GROUP_REQUIRED", "Choose at least one group for CPR")
 	}
 	return nil
 }
@@ -759,7 +739,7 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 		return nil, err
 	}
 	account.GroupIDs = append([]int64(nil), groupIDs...)
-	if err := s.validateCPRRelayGroups(ctx, account, groupIDs); err != nil {
+	if err := s.validateCPRChannel(account, groupIDs); err != nil {
 		return nil, err
 	}
 	if err := s.validateExcelBPSProxySettings(ctx, account); err != nil {
@@ -1301,7 +1281,7 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 	}
 
 	// 先验证分组是否存在（在任何写操作之前）
-	if err := s.validateCPRRelayGroups(ctx, account, gatewayGroupIDs); err != nil {
+	if err := s.validateCPRChannel(account, gatewayGroupIDs); err != nil {
 		return nil, err
 	}
 	if input.GroupIDs != nil {

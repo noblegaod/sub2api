@@ -16,6 +16,10 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/reauthruntime"
 )
 
+// Local builds can pin an independently verified worker release with -ldflags -X.
+// Leave empty for release builds. Recheck the pin whenever the worker or its protocol changes.
+var managedReauthRuntimeVersion string
+
 func (s *OpenAIOAuthReauthService) configureWorker(cfg *config.Config, info BuildInfo) {
 	token := strings.TrimSpace(os.Getenv("OPENAI_REAUTH_WORKER_TOKEN"))
 	if token != "" {
@@ -47,7 +51,11 @@ func (s *OpenAIOAuthReauthService) configureWorker(cfg *config.Config, info Buil
 			host = cfg.Server.Host
 		}
 	}
-	s.worker = reauthruntime.New(filepath.Join(dir, "credential-worker"), info.Version, "http://"+net.JoinHostPort(host, strconv.Itoa(port)), s.workerToken)
+	version := info.Version
+	if managedReauthRuntimeVersion != "" {
+		version = managedReauthRuntimeVersion
+	}
+	s.worker = reauthruntime.New(filepath.Join(dir, "credential-worker"), version, "http://"+net.JoinHostPort(host, strconv.Itoa(port)), s.workerToken)
 }
 
 // WorkerAuthentication verifies the private protocol without exposing the key.

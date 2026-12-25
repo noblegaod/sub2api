@@ -337,6 +337,9 @@ const (
 // CheckErrorPolicy 检查自定义错误码和临时不可调度规则。
 // 自定义错误码开启时覆盖后续所有逻辑（包括临时不可调度）。
 func (s *RateLimitService) CheckErrorPolicy(ctx context.Context, account *Account, statusCode int, responseBody []byte, requestedModel ...string) ErrorPolicyResult {
+	if account.UsesCPRUserRouting() {
+		return ErrorPolicySkipped
+	}
 	// An edge refusal must not reach account-specific rules, linked-account
 	// mutation or quota handlers, even when administrators configured a broad 403.
 	if statusCode == http.StatusForbidden && isCloudflareBotBlockResponse(responseBody) {
@@ -395,6 +398,9 @@ func (s *RateLimitService) HandleUpstreamError(ctx context.Context, account *Acc
 // handleUpstreamErrorAfterStreakReset keeps account policy handling shared with
 // the OpenAI gateway, which resets the streak before its early-return policies.
 func (s *RateLimitService) handleUpstreamErrorAfterStreakReset(ctx context.Context, account *Account, statusCode int, headers http.Header, responseBody []byte, requestedModel ...string) (shouldDisable bool) {
+	if account.UsesCPRUserRouting() {
+		return false
+	}
 	if isOpenAIWrappedConcurrency401(account, statusCode, responseBody) {
 		return false
 	}
@@ -3219,6 +3225,9 @@ func (s *RateLimitService) attemptTempUnschedulable(ctx context.Context, account
 }
 
 func (s *RateLimitService) evaluateTempUnschedulable(ctx context.Context, account *Account, statusCode int, responseBody []byte, requestedModel ...string) tempUnschedAttempt {
+	if account.UsesCPRUserRouting() {
+		return tempUnschedNoMatch
+	}
 	if account == nil || s == nil {
 		return tempUnschedNoMatch
 	}
@@ -3427,6 +3436,9 @@ func truncateTempUnschedMessage(body []byte, maxBytes int) string {
 // 根据系统设置决定是否标记账户为临时不可调度或错误状态
 // 返回是否应该停止该账号的调度
 func (s *RateLimitService) HandleStreamTimeout(ctx context.Context, account *Account, model string) bool {
+	if account.UsesCPRUserRouting() {
+		return false
+	}
 	if account == nil {
 		return false
 	}

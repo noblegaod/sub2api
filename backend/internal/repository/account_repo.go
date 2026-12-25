@@ -223,6 +223,7 @@ func createAccountRecord(ctx context.Context, client *dbent.Client, account *ser
 		SetNillableNotes(account.Notes).
 		SetPlatform(account.Platform).
 		SetType(account.Type).
+		SetStreamOnly(account.StreamOnly).
 		SetCredentials(normalizeJSONMap(account.Credentials)).
 		SetExtra(normalizeJSONMap(account.Extra)).
 		SetConcurrency(account.Concurrency).
@@ -275,7 +276,7 @@ func createAccountRecord(ctx context.Context, client *dbent.Client, account *ser
 
 	created, err := builder.Save(ctx)
 	if err != nil {
-		return translatePersistenceError(err, service.ErrAccountNotFound, nil)
+		return translatePersistenceError(nativeIPv6BindingError(err), service.ErrAccountNotFound, nil)
 	}
 
 	if channelID := service.InitialUpstreamChannel(ctx); channelID > 0 {
@@ -700,7 +701,7 @@ func (r *accountRepository) updateAccount(
 		settings,
 	)
 	if err != nil {
-		return translatePersistenceError(err, service.ErrAccountNotFound, nil)
+		return translatePersistenceError(nativeIPv6BindingError(err), service.ErrAccountNotFound, nil)
 	}
 	if err := enqueueSchedulerOutbox(ctx, client, service.SchedulerOutboxEventAccountChanged, &account.ID, nil, buildSchedulerGroupPayload(account.GroupIDs)); err != nil {
 		return err
@@ -784,6 +785,7 @@ func (r *accountRepository) updateLockedAccount(
 	builder := client.Account.UpdateOneID(account.ID).
 		SetPlatform(account.Platform).
 		SetType(account.Type).
+		SetStreamOnly(account.StreamOnly).
 		SetCredentials(normalizeJSONMap(account.Credentials)).
 		SetExtra(extra).
 		SetConcurrency(account.Concurrency).
@@ -4242,7 +4244,7 @@ func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates
 	}
 	result, err := exec.ExecContext(ctx, query, args...)
 	if err != nil {
-		return 0, err
+		return 0, nativeIPv6BindingError(err)
 	}
 	rows, err := result.RowsAffected()
 	if err != nil {
@@ -4620,6 +4622,7 @@ func accountEntityToService(m *dbent.Account) *service.Account {
 		Notes:                   m.Notes,
 		Platform:                m.Platform,
 		Type:                    m.Type,
+		StreamOnly:              m.StreamOnly,
 		Credentials:             copyJSONMap(m.Credentials),
 		Extra:                   copyJSONMap(m.Extra),
 		ProxyID:                 m.ProxyID,

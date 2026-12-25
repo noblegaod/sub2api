@@ -4,11 +4,12 @@
     ref="panel"
     v-bind="importOnly
       ? { show: !!draft, title: t('upstreamPools.newUpstreamAccount'), width: 'wide', onClose: cancelDraft, showCloseButton: !busy, closeOnEscape: !busy }
-      : { class: 'card p-4', 'data-testid': 'upstream-pools', open: !!route?.query?.account_id || !!route?.query?.pool_id, onToggle }">
-    <summary v-if="!importOnly" class="cursor-pointer font-semibold">{{ t('upstreamPools.upstreamAccountsAndSharedConcurrency') }}
+      : { class: inDialog ? '' : 'card p-4', 'data-testid': 'upstream-pools', open: inDialog || !!route?.query?.account_id || !!route?.query?.pool_id, onToggle }">
+    <summary v-if="!importOnly && !inDialog" class="cursor-pointer font-semibold">{{ t('upstreamPools.upstreamAccountsAndSharedConcurrency') }}
       <UpstreamPoolNotice v-if="userId" :user-id="userId" />
     </summary>
     <div class="mt-4 space-y-4">
+      <UpstreamPoolNotice v-if="inDialog && userId" :user-id="userId" />
       <p class="text-sm text-gray-500">{{ t('upstreamPools.explicitlyBindLinesSharingOne') }}</p>
       <div v-if="!importOnly" class="flex gap-2">
         <button class="btn btn-secondary" :disabled="busy" @click="load">{{ t('upstreamPools.refresh') }}</button>
@@ -351,7 +352,7 @@ import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import UpstreamPoolNotice from '@/components/account/UpstreamPoolNotice.vue'
-const props = defineProps<{ userId?: number | null; importOnly?: boolean }>()
+const props = defineProps<{ userId?: number | null; importOnly?: boolean; inDialog?: boolean }>()
 import type { ChannelBinding, UpstreamChannel } from '@/api/admin/upstreamChannels'
 async function client() { return (await import('@/api/client')).apiClient; }
 interface Rule {

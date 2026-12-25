@@ -23,6 +23,7 @@ describe('NewFeatureBadge', () => {
 
 
   it.each([
+    ['Anthropic Beta allowlists', NEW_FEATURE_NOTICES.betaPolicyAllowlists],
     ['Pelican self tests', NEW_FEATURE_NOTICES.pelicanSelfTests],
     ['Channel funds ledger', NEW_FEATURE_NOTICES.fundsLedger],
     ['User recharge records', NEW_FEATURE_NOTICES.userRechargeRecords],
@@ -49,6 +50,7 @@ describe('NewFeatureBadge', () => {
     ['channelResponseModel', NEW_FEATURE_NOTICES.channelResponseModel],
     ['accountUpstreamErrors', NEW_FEATURE_NOTICES.accountUpstreamErrors],
     ['proxyExitObservation', NEW_FEATURE_NOTICES.proxyExitObservation],
+    ['nativeIpv6', NEW_FEATURE_NOTICES.nativeIpv6],
     ['usageUsernameColumn', NEW_FEATURE_NOTICES.usageUsernameColumn],
     ['managementMCP', NEW_FEATURE_NOTICES.managementMCP],
     ['OAuth applications', NEW_FEATURE_NOTICES.oauthApplications],
@@ -67,6 +69,9 @@ describe('NewFeatureBadge', () => {
     ['Free UltraFast', NEW_FEATURE_NOTICES.groupFreeUltrafast],
     ['OAuth-only forced Fast / UltraFast', NEW_FEATURE_NOTICES.groupForcedTierOAuthOnly],
     ['force UltraFast', NEW_FEATURE_NOTICES.groupForceUltrafast],
+    ['OpenAI native HTTP routing', NEW_FEATURE_NOTICES.openaiFollowInbound],
+    ['OpenAI WebSocket adaptive ingress', NEW_FEATURE_NOTICES.openaiWebSocketIngress],
+    ['Azure response headers', NEW_FEATURE_NOTICES.openaiAzureResponseHeaders],
     ['passthrough model filter', NEW_FEATURE_NOTICES.passthroughModelFilter],
     ['Vertex multi-region', NEW_FEATURE_NOTICES.vertexMultiRegion],
     ['OpenAI Videos', NEW_FEATURE_NOTICES.openaiVideos],

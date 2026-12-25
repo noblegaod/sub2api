@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"time"
 
@@ -21,6 +22,15 @@ import (
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 )
+
+// ProvideSupportTicketService builds the ticket service with its image
+// attachment store rooted at the configured directory (#1418).
+func ProvideSupportTicketService(repo SupportTicketRepository, settings *SettingService, cfg *config.Config, review *SupportTicketAIReviewService) *SupportTicketService {
+	svc := NewSupportTicketService(repo, settings)
+	svc.SetAttachmentStore(NewSupportTicketAttachmentStore(ResolveSupportTicketAttachmentsDir(cfg)))
+	svc.SetAIReviewHook(review)
+	return svc
+}
 
 func ProvideGrokOAuthService(proxyRepo ProxyRepository, oauthClient GrokOAuthClient, cfg *config.Config, redisClient *redis.Client) *GrokOAuthService {
 	svc := NewGrokOAuthService(proxyRepo, oauthClient, cfg)
@@ -505,6 +515,21 @@ func ProvideProxyExpiryService(proxyRepo ProxyRepository, cfg *config.Config) *P
 	return svc
 }
 
+// ProvideNativeIPv6Service attaches IPv6 exits to account administration. It is
+// not a background job: every serving process needs its source addresses.
+func ProvideNativeIPv6Service(cfg *config.Config, proxies ProxyRepository, settings SettingRepository, admin AdminService) (*NativeIPv6Service, error) {
+	store, ok := proxies.(NativeIPv6Store)
+	if !ok {
+		return nil, errors.New("proxy repository does not support native IPv6 addresses")
+	}
+	svc := NewNativeIPv6Service(cfg.NativeIPv6, store, settings)
+	if impl, ok := admin.(*adminServiceImpl); ok {
+		impl.nativeIPv6 = svc
+	}
+	svc.Start()
+	return svc, nil
+}
+
 // ProvideSubscriptionExpiryService creates and starts SubscriptionExpiryService.
 func ProvideSubscriptionExpiryService(userSubRepo UserSubscriptionRepository, settingRepo SettingRepository, notificationEmailService *NotificationEmailService, lockCache LeaderLockCache, db *sql.DB, cfg *config.Config) *SubscriptionExpiryService {
 	svc := NewSubscriptionExpiryService(userSubRepo, time.Minute)
@@ -782,15 +807,22 @@ func ProvideGeminiCachedContentService(repo GeminiCachedContentRepository, compa
 }
 
 // ProvideScheduledTestService creates ScheduledTestService.
+// ProvideSupportTicketService builds the ticket service with the AI
+// pre-review hook attached; the engine reads tickets through the repository,
+// so there is no service-to-service cycle.
 func ProvideScheduledTestService(
 	planRepo ScheduledTestPlanRepository,
 	resultRepo ScheduledTestResultRepository,
 	templateRepo QualityRuleTemplateRepository,
 	accountTests *AccountTestService,
+	settings ...SettingRepository,
 ) *ScheduledTestService {
 	svc := NewScheduledTestService(planRepo, resultRepo)
 	svc.templateRepo = templateRepo
 	svc.accountTests = accountTests
+	if len(settings) > 0 {
+		svc.settings = settings[0]
+	}
 	if accountTests != nil {
 		svc.qualityModels = svc.accountQualityModels
 	}
@@ -1062,6 +1094,7 @@ func ProvideAPIKeyServiceWithGroupProtection(
 	cache APIKeyCache, cfg *config.Config, billingCacheService *BillingCacheService,
 	concurrencyService *ConcurrencyService, authority RegionalAuthAuthority,
 	autoCredit AutoCreditRepository, protection *GroupAntiDistillationService, settings SettingRepository,
+	accountProtection *AccountAntiDistillationService,
 	teams *TeamService, sites *SubsiteService, db *sql.DB,
 ) (*APIKeyService, error) {
 	svc, err := ProvideAPIKeyService(apiKeyRepo, userRepo, groupRepo, userSubRepo, userGroupRateRepo, cache, cfg, billingCacheService, concurrencyService, authority, autoCredit)
@@ -1069,6 +1102,7 @@ func ProvideAPIKeyServiceWithGroupProtection(
 		svc.SetCollaboration(teams, sites)
 		svc.AppOAuth = NewAppOAuthService(db, svc)
 		svc.groupAntiDistillation = protection
+		svc.accountAntiDistillation = accountProtection
 		svc.SetGroupPolicy(NewSettingService(settings, nil))
 	}
 	return svc, err
@@ -1088,6 +1122,7 @@ var ProviderSet = wire.NewSet(
 	NewUserService,
 	ProvideAPIKeyServiceWithGroupProtection,
 	NewGroupAntiDistillationService,
+	NewAccountAntiDistillationService,
 	NewSecurityPenaltyService,
 	NewMCPOAuthService,
 	ProvideAPIKeyAuthCacheInvalidator,
@@ -1189,6 +1224,7 @@ var ProviderSet = wire.NewSet(
 	ProvideOpenAICodexVersionSyncService,
 	ProvideClaudeCodeVersionSyncService,
 	ProvideProxyExpiryService,
+	ProvideNativeIPv6Service,
 	ProvideSubscriptionExpiryService,
 	ProvideTimingWheelService,
 	ProvideDashboardAggregationService,
@@ -1233,7 +1269,8 @@ var ProviderSet = wire.NewSet(
 	ProvideChannelMonitorV2Aggregator,
 	ProvideChannelMonitorV3Service,
 	ProvideChannelMonitorV3Prober,
-	NewSupportTicketService,
+	ProvideSupportTicketService,
+	NewSupportTicketAIReviewService,
 	NewChannelMonitorRequestTemplateService,
 	ProvideUserPlatformQuotaUsageFlusher,
 	NewUsageBillingLaneCombiner,

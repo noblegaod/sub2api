@@ -331,8 +331,8 @@ func (s *OpenAIGatewayService) bufferChatCompletionsAsResponses(
 		responsesResp.Output = withoutReasoningSummaries(responsesResp.Output)
 	}
 
-	if s.responseHeaderFilter != nil {
-		responseheaders.WriteFilteredHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
+	if filter := s.openAITextHeaderFilter(account); filter != nil {
+		responseheaders.WriteFilteredHeaders(c.Writer.Header(), resp.Header, filter)
 	}
 	if compact && responsesResp.Status == "failed" {
 		// A failed summary must not become a successful empty compaction item.
@@ -348,6 +348,11 @@ func (s *OpenAIGatewayService) bufferChatCompletionsAsResponses(
 			zap.Int("summary_len", len(summary)),
 		)
 		compactResp := buildDeepSeekCompactResponse(responsesResp, summary)
+		// Codex may persist only encrypted_content. Make untagged DeepSeek
+		// summaries recognizable on replay without changing the visible text.
+		if _, tagged := deepSeekTaggedSummary(summary); !tagged && summary != "" && isDeepSeekSemanticsChatUpstream(account, upstreamModel) {
+			compactResp.Output[0].EncryptedContent = "<summary>" + summary + "</summary>"
+		}
 		encoded, err := json.Marshal(compactResp)
 		if err != nil {
 			return nil, fmt.Errorf("marshal deepseek compact response: %w", err)
@@ -404,7 +409,7 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsResponses(
 	toolTextDecoder *apicompat.DeepSeekToolTextDecoder,
 ) (*OpenAIForwardResult, error) {
 	requestID := resp.Header.Get("x-request-id")
-	writeStreamHeaders := s.newStreamHeaderWriter(c, resp.Header)
+	writeStreamHeaders := newOpenAIStreamHeaderWriter(c, resp.Header, s.openAITextHeaderFilter(account))
 
 	state := apicompat.NewChatCompletionsToResponsesStreamState(originalModel)
 	state.CustomTools = customTools

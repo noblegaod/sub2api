@@ -896,7 +896,8 @@ export interface UpdateApiKeyRequest {
   rate_limit_5h?: number
   rate_limit_1d?: number
   rate_limit_7d?: number
-  reset_rate_limit_usage?: boolean
+  reset_daily_quota?: boolean // Beijing calendar day only
+  reset_rate_limit_usage?: boolean // 5h and 7d only
   group_ids?: number[]
 }
 
@@ -1061,7 +1062,19 @@ export type KnownAccountPlatform = 'anthropic' | 'openai' | 'gemini' | 'antigrav
 export type AccountPlatform = KnownAccountPlatform | (string & {})
 export type AccountType = 'gateway' | 'oauth' | 'setup-token' | 'apikey' | 'upstream' | 'bedrock' | 'service_account'
 export type OAuthAddMethod = 'oauth' | 'setup-token'
-export type ProxyProtocol = 'http' | 'https' | 'socks5' | 'socks5h'
+export type ProxyProtocol = 'http' | 'https' | 'socks5' | 'socks5h' | 'ipv6'
+
+export interface NativeIpv6Status {
+  configured: boolean
+  available: boolean
+  prefix: string
+  interface: string
+  ready: number
+  pending: number
+  error?: string
+  auto_assign: boolean
+  static_pool_platform?: string
+}
 
 // Claude Model type (returned by /v1/models and account models API)
 export interface ClaudeModel {
@@ -1504,6 +1517,7 @@ export interface GrokModelDiagnostics {
 }
 
 export interface Account {
+  stream_only: boolean
   moderation_scope_eligible?: boolean
   upstream_channel_binding?: import('@/api/admin/upstreamChannels').ChannelBinding
  excel_bps_credential_state?: ExcelBPSCredentialState
@@ -1854,7 +1868,7 @@ export interface CodexUsageSnapshot {
 }
 
 export type OpenAICompactMode = 'auto' | 'force_on' | 'force_off'
-export type OpenAIResponsesMode = 'auto' | 'force_responses' | 'force_chat_completions'
+export type OpenAIResponsesMode = 'auto' | 'force_responses' | 'force_chat_completions' | 'follow_inbound'
 export type OpenAIEndpointCapability = 'chat_completions' | 'embeddings' | 'seedance' | 'videos'
 
 export interface OpenAICompactState {
@@ -1867,6 +1881,7 @@ export interface OpenAICompactState {
 
 export interface OpenAIResponsesState {
   openai_responses_mode?: OpenAIResponsesMode
+  openai_azure_response_headers?: boolean
   openai_responses_supported?: boolean
 }
 
@@ -1879,6 +1894,7 @@ export interface CreateAccountRequest {
   notes?: string | null
   platform: AccountPlatform
   type: AccountType
+  stream_only?: boolean
   credentials: Record<string, unknown>
   extra?: Record<string, unknown>
   proxy_id?: number | null
@@ -1914,6 +1930,7 @@ export interface UpstreamGroupSyncGuard {
 export interface UpdateAccountRequest {
   upstream_group_guard?: UpstreamGroupSyncGuard
 	platform?: AccountPlatform
+	stream_only?: boolean
   name?: string
   notes?: string | null
   type?: AccountType
@@ -2933,6 +2950,11 @@ export interface QualityPolicy {
   retest_rest_minutes?: number
   auto_restore: boolean
   bps?: QualityBPSPolicy
+  // Strict dual standard (strict quality patrol): correct-answer floor and
+  // reasoning-token floor, plus consecutive failed rounds before acting.
+  min_correct?: number
+  min_reasoning_tokens?: number
+  confirm_rounds?: number
 }
 
 export interface QualityRestoreDiagnostic {
@@ -2962,6 +2984,10 @@ export interface PelicanQuestion {
 
 export interface PelicanTestConfig {
   quality_http_status?: number
+  // Set on plans owned by the strict quality patrol for this group.
+  strict_patrol_group_id?: number
+  // Result-only: reasoning tokens the tested account reported for a sample.
+  reasoning_tokens?: number
   quality_429_streak?: number
   prompt_mode?: 'custom' | 'random'
   pelican_question?: PelicanQuestion

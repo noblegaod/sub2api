@@ -85,6 +85,14 @@
         ></textarea>
         <p class="input-hint">{{ t('admin.accounts.notesHint') }}</p>
       </div>
+      <div class="flex items-start justify-between gap-4">
+        <div>
+          <label class="input-label">{{ t('admin.accounts.streamOnly') }}</label>
+          <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.accountAntiDistillation" :user-id="authStore.user?.id" />
+          <p class="input-hint">{{ t('admin.accounts.streamOnlyHint') }}</p>
+        </div>
+        <Toggle data-testid="create-stream-only" :aria-label="t('admin.accounts.streamOnly')" v-model="form.stream_only" />
+      </div>
 
       <!-- Platform Selection - Segmented Control Style -->
       <div class="account-platform-picker">
@@ -3444,9 +3452,10 @@
         </div>
         <OpenAIProxySettings v-if="form.platform === 'openai' && accountCategory === 'oauth-based'"
           v-model:mode="openaiProxyMode" v-model:single-proxy-id="form.proxy_id" v-model:proxy-ids="openaiProxyIds"
-          :proxies="proxies" :loading="proxiesLoading" :load-error="proxiesLoadError"
+          :proxies="proxyOptions" :native-ipv6="nativeIpv6" :auto-assign-ipv6="autoAssignIpv6"
+          :loading="proxiesLoading" :load-error="proxiesLoadError"
           :user-id="authStore.user?.id" @retry="emit('retry-proxies')" />
-        <ProxySelector v-else v-model="form.proxy_id" :proxies="proxies" />
+        <ProxySelector v-else v-model="form.proxy_id" :proxies="proxyOptions" :native-ipv6="nativeIpv6" :auto-assign-ipv6="autoAssignIpv6" />
         <p v-if="isOpenAITwoFA && openaiProxyMode === 'request'" class="input-hint" role="alert" data-testid="openai-proxy-two-fa-hint">
           {{ t('admin.accounts.openai.proxyTwoFAFirstImport') }}
         </p>
@@ -4124,17 +4133,21 @@
         v-if="form.platform === 'openai' && accountCategory === 'apikey'"
         class="space-y-4 border-t border-gray-200 pt-4 dark:border-dark-600"
       >
-        <div class="flex items-center justify-between gap-4">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <label class="input-label mb-0">{{ t('admin.accounts.openai.responsesMode') }}</label>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="input-label mb-0">{{ t('admin.accounts.openai.responsesMode') }}</span>
+              <NewFeatureBadge v-if="authStore.user?.id != null" :notice-id="NEW_FEATURE_NOTICES.openaiFollowInbound" :user-id="authStore.user?.id" />
+            </div>
             <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
               {{ t('admin.accounts.openai.responsesModeDesc') }}
             </p>
           </div>
-          <div class="w-56">
+          <div class="w-full sm:w-64 sm:shrink-0">
             <Select
               v-if="!isCPR"
               v-model="openAIResponsesMode"
+              :aria-label="t('admin.accounts.openai.responsesMode')"
               :options="openAIResponsesModeOptions"
               :disabled="!openAITextGenerationCapabilityEnabled"
               data-testid="openai-responses-mode-select"
@@ -4149,6 +4162,10 @@
         >
           {{ t('admin.accounts.openai.responsesModeTextDisabledHint') }}
         </p>
+        <p v-if="openAIResponsesMode === 'follow_inbound'" class="text-xs text-gray-600 dark:text-gray-300">
+          {{ t('admin.accounts.openai.responsesFollowInboundHint') }}
+        </p>
+        <OpenAIAzureResponseHeaders v-model="openAIAzureHeaders" :user-id="authStore.user?.id" />
         <div>
           <label class="input-label mb-2 block">{{ t('admin.accounts.openai.endpointCapabilities') }}</label>
           <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -4344,7 +4361,7 @@
         <button
           type="submit"
           form="create-account-form"
-          :disabled="submitting"
+          :disabled="submitting || nativeIpv6?.allocating"
           class="btn btn-primary"
           data-tour="account-form-submit"
         >
@@ -4718,6 +4735,7 @@ import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import MatureProviderImport, { type ProviderSelection } from './MatureProviderImport.vue'
 import GatewayAccountFields from './GatewayAccountFields.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import OpenAIAzureResponseHeaders from './OpenAIAzureResponseHeaders.vue'
 import UpstreamPoolNotice from './UpstreamPoolNotice.vue'
 import OpenAIProxySettings from '@/components/account/OpenAIProxySettings.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
@@ -4726,6 +4744,8 @@ import UpstreamGroupSyncButton from '@/components/account/UpstreamGroupSyncButto
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import Icon from '@/components/icons/Icon.vue'
 import ProxySelector from '@/components/common/ProxySelector.vue'
+import { useAccountProxies } from '@/composables/useAccountProxies'
+import { extractApiErrorMessage } from '@/utils/apiError'
 import ProxyAdBanner from '@/components/common/ProxyAdBanner.vue'
 import GroupSelector from '@/components/common/GroupSelector.vue'
 import ModelWhitelistSelector from '@/components/account/ModelWhitelistSelector.vue'
@@ -4920,6 +4940,9 @@ const emit = defineEmits<{
 
 const appStore = useAppStore()
 const authStore = useAuthStore()
+const { proxyOptions, nativeIpv6, ensureStatus } = useAccountProxies(props)
+const preparingOAuthProxy = ref(false)
+const oauthProxyError = ref('')
 const gatewayKind = ref<'sub2api' | 'new_api'>('sub2api')
 const gatewayBaseUrl = ref('')
 const gatewayApiKey = ref('')
@@ -4953,6 +4976,7 @@ const currentSessionId = computed(() => {
 })
 
 const currentOAuthLoading = computed(() => {
+  if (preparingOAuthProxy.value) return true
   if (form.platform === 'openai') return openaiOAuth.loading.value
   if (form.platform === 'gemini') return geminiOAuth.loading.value
   if (form.platform === 'antigravity') return antigravityOAuth.loading.value
@@ -4961,6 +4985,7 @@ const currentOAuthLoading = computed(() => {
 })
 
 const currentOAuthError = computed(() => {
+  if (oauthProxyError.value) return oauthProxyError.value
   if (form.platform === 'openai') return openaiOAuth.error.value
   if (form.platform === 'gemini') return geminiOAuth.error.value
   if (form.platform === 'antigravity') return antigravityOAuth.error.value
@@ -5007,7 +5032,7 @@ const openaiProxyFingerprint = (proxy: Proxy) => JSON.stringify([
 ])
 const resolveOpenAIMaintenanceProxyId = () => {
   if (openaiProxyMode.value !== 'request') return form.proxy_id
-  return openaiProxyIds.value.find(id => props.proxies.some(proxy => proxy.id === id && proxy.status === 'active' &&
+  return openaiProxyIds.value.find(id => props.proxies.some(proxy => proxy.id === id && proxy.protocol !== 'ipv6' && proxy.status === 'active' &&
     (!proxy.expires_at || Date.parse(proxy.expires_at) > Date.now()))) ?? null
 }
 function validateOpenAIRequestProxies(): boolean {
@@ -5481,6 +5506,7 @@ const ignoreDefaultTierDowngrade = computed<boolean>(() =>
 const openAILongContextBillingTouched = ref(false)
 const openAIResponseTierBillingEnabled = ref(false)
 const openAICompactMode = ref<OpenAICompactMode>('auto')
+const openAIAzureHeaders = ref(false)
 const openAIResponsesMode = ref<OpenAIResponsesMode>('auto')
 // Images 非流式响应缺 b64_json 时由网关下载 url 回填（仅 OpenAI API Key）。
 const openAIImagesUrlToB64JsonEnabled = ref(false)
@@ -5597,10 +5623,14 @@ const openAICompactModeOptions = computed(() => [
 ])
 const openAIResponsesModeOptions = computed(() => [
   { value: 'auto', label: t('admin.accounts.openai.responsesModeAuto') },
+  { value: 'follow_inbound', label: t('admin.accounts.openai.responsesModeFollowInbound') },
   { value: 'force_responses', label: t('admin.accounts.openai.responsesModeForceResponses') },
   { value: 'force_chat_completions', label: t('admin.accounts.openai.responsesModeForceChatCompletions') }
 ])
 const openAITextEndpointCapabilityLabel = computed(() => {
+  if (openAIResponsesMode.value === 'follow_inbound') {
+    return t('admin.accounts.openai.responsesModeFollowInbound')
+  }
   if (openAIResponsesMode.value === 'force_responses') {
     return t('admin.accounts.openai.capabilityResponses')
   }
@@ -5853,7 +5883,18 @@ const form = reactive({
   priority: 1,
   rate_multiplier: 1,
   group_ids: [] as number[],
+  stream_only: false,
   expires_at: null as number | null
+})
+
+const usesRequestProxies = computed(() => form.platform === 'openai' && form.type === 'oauth' && openaiProxyMode.value === 'request')
+const autoAssignIpv6 = computed(() => {
+  const status = nativeIpv6.value?.status
+  return !!status?.configured && status.auto_assign && form.type !== 'gateway' && !usesRequestProxies.value &&
+    !(form.type === 'oauth' && status.static_pool_platform === form.platform)
+})
+watch(autoAssignIpv6, enabled => {
+  if (!enabled && form.proxy_id === 0) form.proxy_id = null
 })
 
 // Helper to check if current type needs OAuth flow
@@ -5884,6 +5925,7 @@ const expiresAtInput = computed({
 })
 
 const canExchangeCode = computed(() => {
+  if (preparingOAuthProxy.value || oauthProxyError.value) return false
   const authCode = oauthFlowRef.value?.authCode || ''
   if (form.platform === 'openai') {
     return authCode.trim() && openaiOAuth.sessionId.value && !openaiOAuth.loading.value
@@ -6071,6 +6113,7 @@ watch(
     // 避免上一平台的配置行被提交到新平台账号
     headerOverrideEnabled.value = false
     headerOverrideRows.value = []
+    openAIAzureHeaders.value = false
     openAIImagesUrlToB64JsonEnabled.value = false
     grokOAuthCustomBaseUrlEnabled.value = false
     grokOAuthBaseUrl.value = ''
@@ -6474,6 +6517,8 @@ async function runChannelCreation<T>(kind: string, payload: unknown, operation: 
  return result
 }
 function createAccountWithUpstream(payload: CreateAccountRequest) {
+ payload = { ...payload, stream_only: form.stream_only }
+ if (autoAssignIpv6.value && payload.proxy_id === null) delete payload.proxy_id
  if (providerImportMode.value && payload.type === 'apikey' && providerSelection.value) {
    const credentials = { ...payload.credentials }
    delete credentials.api_key
@@ -6548,7 +6593,8 @@ const submitCreateAccount = async (payload: CreateAccountRequest) => {
       })
       return
     }
-    appStore.showError(error.response?.data?.message || error.response?.data?.detail || t('admin.accounts.failedToCreate'))
+    appStore.showError(error.response?.data?.message || error.response?.data?.detail ||
+      (nativeIpv6.value?.status?.configured && error.message) || t('admin.accounts.failedToCreate'))
   } finally {
     submitting.value = false
   }
@@ -6571,6 +6617,7 @@ const resetForm = () => {
   autoBPS.reset()
   twoFABusy.value = false
   form.name = ''
+  form.stream_only = false
   openAIRequestTimezone.value = 'Asia/Singapore'
   extraImageModels.value = ''
   extraImageModelPrefixes.value = ''
@@ -6651,6 +6698,7 @@ const resetForm = () => {
   openAIResponseTierBillingEnabled.value = false
   openAIIgnoreDefaultServiceTierDowngradeEnabled.value = false
   openAICompactMode.value = 'auto'
+  openAIAzureHeaders.value = false
   openAIResponsesMode.value = 'auto'
   openAIEndpointCapabilities.value = ['chat_completions', 'embeddings']
   openaiOAuthResponsesWebSocketV2Mode.value = OPENAI_WS_MODE_OFF
@@ -6860,6 +6908,11 @@ const buildOpenAIExtra = (base?: Record<string, unknown>): Record<string, unknow
   } else {
     delete extra.openai_responses_mode
   }
+  if (accountCategory.value === 'apikey' && openAIAzureHeaders.value) {
+    extra.openai_azure_response_headers = true
+  } else {
+    delete extra.openai_azure_response_headers
+  }
   if (accountCategory.value === 'apikey' && openAIImagesUrlToB64JsonEnabled.value) {
     extra.images_url_to_b64_json = true
   } else {
@@ -7027,6 +7080,7 @@ const handleVertexServiceAccountDrop = async (event: DragEvent) => {
 }
 
 const handleSubmit = async () => {
+  if (nativeIpv6.value?.allocating) return
   if (form.platform === 'gateway') {
     await createAccountAndFinish('gateway', 'gateway', {
       upstream_kind: gatewayKind.value,
@@ -7379,20 +7433,55 @@ const goBackToBasicInfo = () => {
   oauthFlowRef.value?.reset()
 }
 
+// A late allocation may remain in the proxy list, but must never start a login
+// after the administrator went back or reopened the dialog.
+let oauthAttempt = 0
+watch([() => props.show, step], () => {
+  oauthAttempt++
+  preparingOAuthProxy.value = false
+  oauthProxyError.value = ''
+})
+
 const handleGenerateUrl = async () => {
+  if (currentOAuthLoading.value || !validateOpenAIRequestProxies()) return
+  if (nativeIpv6.value && form.proxy_id === null && !usesRequestProxies.value) {
+    const attempt = ++oauthAttempt
+    preparingOAuthProxy.value = true
+    oauthProxyError.value = ''
+    try {
+      await ensureStatus()
+      if (attempt !== oauthAttempt || !nativeIpv6.value) return
+      const status = nativeIpv6.value.status
+      if (!status) throw new Error(t('admin.proxies.nativeIpv6.loadFailed'))
+      if (autoAssignIpv6.value) {
+        if (!status.available) throw new Error(status.error || t('admin.proxies.nativeIpv6.unavailable'))
+        const id = await nativeIpv6.value.allocate()
+        if (id === null || attempt !== oauthAttempt) return
+        form.proxy_id = id
+      }
+    } catch (error) {
+      if (attempt === oauthAttempt) {
+        oauthProxyError.value = extractApiErrorMessage(error, t('admin.proxies.nativeIpv6.allocateFailed'))
+        appStore.showError(oauthProxyError.value)
+      }
+      return
+    } finally {
+      if (attempt === oauthAttempt) preparingOAuthProxy.value = false
+    }
+  }
   if (form.platform === 'openai') {
-    if (!validateOpenAIRequestProxies()) return
     const mode = openaiProxyMode.value
-    const fingerprints = new Map(props.proxies.map(proxy => [proxy.id, openaiProxyFingerprint(proxy)]))
+    const singleProxyId = form.proxy_id
+    const fingerprints = new Map(proxyOptions.value.map(proxy => [proxy.id, openaiProxyFingerprint(proxy)]))
     openaiAuthorizationProxy.value = null
     const generated = await openaiOAuth.generateAuthUrl(
-      mode === 'request' ? undefined : form.proxy_id,
+      mode === 'request' ? undefined : singleProxyId,
       undefined,
       isOpenAIBPSOAuth.value ? 'excel' : 'codex',
       mode === 'request' ? { mode, ids: [...openaiProxyIds.value] } : undefined,
     )
     if (generated) {
-      const proxyId = mode === 'request' ? openaiOAuth.authorizationProxyId.value : form.proxy_id
+      const proxyId = mode === 'request' ? openaiOAuth.authorizationProxyId.value : singleProxyId
       openaiAuthorizationProxy.value = {
         sessionId: openaiOAuth.sessionId.value, mode, proxyId,
         fingerprint: proxyId === null ? null : fingerprints.get(proxyId) ?? null,
@@ -7887,7 +7976,8 @@ const handleOpenAIExchange = async (authCode: string) => {
     emit('created')
     handleClose()
   } catch (error: any) {
-    oauthClient.error.value = error.response?.data?.detail || t('admin.accounts.oauth.authFailed')
+    oauthClient.error.value = error.response?.data?.detail ||
+      (nativeIpv6.value?.status?.configured && error.message) || t('admin.accounts.oauth.authFailed')
     appStore.showError(oauthClient.error.value)
   } finally {
     oauthClient.loading.value = false

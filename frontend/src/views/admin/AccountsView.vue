@@ -268,6 +268,16 @@
             <span class="font-mono text-xs text-gray-500 dark:text-gray-400">#{{ value }}</span>
           </template>
           <template #cell-name="{ row, value }">
+            <RouterLink v-if="authStore.isAdmin && row.platform === 'openai'" :to="{ path: '/admin/account-monitor', query: { account_id: row.id } }"
+              class="mb-1 flex flex-wrap items-center gap-x-2 text-xs text-primary-700 hover:underline dark:text-primary-400"
+              :title="t('admin.accountMonitor.rateHelp')" @click.stop>
+              <span>{{ t('admin.accountMonitor.openMonitor') }} ↗</span>
+              <span v-if="monitorFailed" class="text-gray-500">{{ t('admin.accountMonitor.monitorFailed') }}</span>
+              <template v-else-if="monitorRows[row.id]">
+                <span :class="{ 'text-rose-600': monitorRows[row.id].stats.bad }">{{ t('admin.accountMonitor.rate') }} {{ monitorRows[row.id].stats.label }} ({{ monitorRows[row.id].stats.bad }}/{{ monitorRows[row.id].stats.valid }})</span>
+                <span v-if="monitorRows[row.id].quota" class="basis-full tabular-nums text-gray-500 dark:text-dark-300">{{ monitorRows[row.id].quota }}</span>
+              </template>
+            </RouterLink>
             <UpstreamCostGuardStatus :extra="row.extra" :user-id="authStore.user?.id" />
             <a v-if="row.upstream_channel_binding" href="/admin/upstream-channels" class="block text-xs text-primary-600" data-testid="account-current-upstream">{{ row.upstream_channel_binding.channel ? `${row.upstream_channel_binding.channel.name} · ${row.upstream_channel_binding.channel.code}` : t('upstreamEntities.unbound') }}</a>
             <div class="flex flex-col">
@@ -607,6 +617,8 @@
 
 <script setup lang="ts">
 import UpstreamPools from '@/components/admin/operations/UpstreamPools.vue'
+import { getMonitorSnapshot, type MonitorAccount } from '@/api/admin/accountMonitor'
+import { qualityStats } from '@/utils/accountMonitor'
 import UpstreamCostGuardStatus from '@/components/account/UpstreamCostGuardStatus.vue'
 import { isValidAccountCostMultiplier } from '@/utils/accountCost'
 import { ref, reactive, computed, nextTick, onMounted, onUnmounted, toRaw, watch } from 'vue'
@@ -751,6 +763,28 @@ const handleConfigureNewAPIUpstream = (account: Account) => {
   }
 }
 const route = useRoute()
+const monitorRows = ref<Record<number, { stats: ReturnType<typeof qualityStats>; quota: string }>>({})
+const monitorFailed = ref(false)
+let monitorReadAt = 0
+function monitorQuota(a: MonitorAccount) {
+  if (!a.cpr_quota) return ''
+  if (a.cpr_quota !== 'ok') return 'CPR · ' + t(`admin.accountMonitor.cpr_${a.cpr_quota}`)
+  const percent = (v: number | null) => v == null ? '—' : Math.round(v * 1000) / 10 + '%'
+  return 'CPR · 5h ' + percent(a.used_5h) + ' · 7d ' + percent(a.used_7d)
+}
+async function refreshMonitorRows() {
+  if (!authStore.isAdmin || Date.now() - monitorReadAt < 60000) return
+  monitorReadAt = Date.now()
+  try {
+    const snapshot = await getMonitorSnapshot()
+    monitorRows.value = Object.fromEntries(snapshot.accounts.map(a =>
+      [a.id, { stats: qualityStats(a.rules), quota: monitorQuota(a) }]
+    ))
+    monitorFailed.value = false
+  } catch {
+    monitorFailed.value = true
+  }
+}
 const showUpstreamPools = ref(false)
 const showCreate = ref(false)
 const showEdit = ref(false)
@@ -1506,6 +1540,7 @@ type AccountLoadOptions = {
 }
 
 const load = async (options: AccountLoadOptions = {}) => {
+  void refreshMonitorRows()
   const requestParams = params as any
   syncAccountListDerivedParams()
   hasPendingListSync.value = false
@@ -1869,6 +1904,7 @@ const mergeAccountsIncrementally = (nextRows: Account[]) => {
 }
 
 const refreshAccountsIncrementally = async () => {
+  void refreshMonitorRows()
   if (accountViewDisposed || autoRefreshFetching.value) return
   syncAccountListDerivedParams()
   const requestContextVersion = accountListContextVersion
@@ -2345,7 +2381,7 @@ const syncGatewayModels = async (account: AccountListItem) => {
   }
 }
 
-const handleEdit = async (a: AccountListItem) => {
+const handleEdit = async (a: Pick<AccountListItem, 'id'>) => {
   const account = await loadAccountDetails(a)
   if (!account) return
   edAcc.value = account
@@ -2922,7 +2958,7 @@ const closeTestModal = () => { showTest.value = false; testingAcc.value = null }
 const closeStatsModal = () => { showStats.value = false; statsAcc.value = null }
 const closeIQTestModal = () => { showIQTest.value = false; iqTestingAcc.value = null }
 const closeReAuthModal = () => { showReAuth.value = false; reAuthAcc.value = null }
-const handleTest = async (a: AccountListItem) => {
+const handleTest = async (a: Pick<AccountListItem, 'id'>) => {
   const account = await loadAccountDetails(a)
   if (!account) return
   testingAcc.value = account
@@ -3164,6 +3200,11 @@ onMounted(async () => {
     }
   }
 
+  const target = Number(route?.query?.monitor_edit || route?.query?.monitor_test)
+  if (authStore.isAdmin && Number.isSafeInteger(target) && target > 0) {
+    if (route.query.monitor_edit) void handleEdit({ id: target })
+    else void handleTest({ id: target })
+  }
   if (route?.query?.account_id || route?.query?.pool_id) showUpstreamPools.value = true
   load()
   void loadPerformanceErrorThreshold()

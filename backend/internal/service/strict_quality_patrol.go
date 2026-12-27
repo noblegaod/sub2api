@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -123,6 +124,9 @@ func (s *ScheduledTestService) loadStrictQualityPatrol(ctx context.Context) (*St
 		return &cfg, nil
 	}
 	raw, err := s.settings.GetValue(ctx, SettingKeyStrictQualityPatrol)
+	if errors.Is(err, ErrSettingNotFound) {
+		return &cfg, nil
+	}
 	if err != nil {
 		return nil, err
 	}

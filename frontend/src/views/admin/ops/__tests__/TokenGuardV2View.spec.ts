@@ -490,6 +490,24 @@ async function mountControls() {
 }
 
 describe('manual operation conflicts', () => {
+  it('explains CPR ownership before a manual re-login', async () => {
+    const data = await api.listGuard()
+    api.listGuard.mockResolvedValueOnce({ ...data, accounts: [{ ...data.accounts[0], cpr_managed: true }] })
+    const view = await mountControls()
+    expect(view.get('[data-testid="automation-state-42"]').text()).toBe('tokenGuardV2.operationFailure.manual.cprOwner')
+    expect(view.text()).not.toContain('tokenGuardV2.reloginNow')
+    expect(api.reloginGuard).not.toHaveBeenCalled()
+  })
+
+  it('shows the CPR owner on a 409 even if the list is stale', async () => {
+    const view = await mountControls()
+    api.reloginGuard.mockRejectedValueOnce({ status: 409, reason: 'OPENAI_CPR_REFRESH_OWNER' })
+    await view.findAll('button').find(button => button.text() === 'tokenGuardV2.reloginNow')!.trigger('click')
+    await flushPromises()
+    expect(view.text()).toContain('tokenGuardV2.operationFailure.manual.cprOwner (OPENAI_CPR_REFRESH_OWNER)')
+    expect(view.text()).not.toContain('tokenGuardV2.error')
+  })
+
   it.each(['OPENAI_REAUTH_TASK_ALREADY_ACTIVE', 'OPENAI_REAUTH_TASK_ACTIVE'])(
     'explains an occupied login task for %s without exposing raw errors', async reason => {
       const view = await mountControls()

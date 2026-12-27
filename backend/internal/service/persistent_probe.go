@@ -49,7 +49,7 @@ func (s *OpenAIGatewayService) probePersistent(ctx context.Context, a *Account, 
 	if requested == "" || len(requested) > 256 {
 		return inconclusivePersistent("model_scope", 0)
 	}
-	if openAICodexStateProbeUnsupportedReason(a, requested, false) != "" || a.IsSIWCEnabled() || a.IsShadow() || a.IsExcelOAuth() || a.HasManagedOpenAIConnections() {
+	if a.UsesCPRUserRouting() || openAICodexStateProbeUnsupportedReason(a, requested, false) != "" || a.IsSIWCEnabled() || a.IsShadow() || a.IsExcelOAuth() || a.HasManagedOpenAIConnections() {
 		return inconclusivePersistent("unsupported_account", 0)
 	}
 	if !a.IsModelSupported(requested) {

@@ -7036,10 +7036,6 @@ const handleSubmit = async () => {
     return
   }
 
-  if (openAICPRUserRouting.value && !form.group_ids.length) {
-    appStore.showError(t('admin.accounts.openai.cprDedicatedGroup'))
-    return
-  }
   const updatePayload: Record<string, unknown> = { ...form }
   if (platformChanged.value) updatePayload.platform = editingAccount.value.platform
   // An unchanged OAuth status is a settings save, not an instruction to undo

@@ -23,10 +23,12 @@ type stateProbeReply struct {
 }
 
 type stateProbeCall struct {
-	header http.Header
-	body   string
-	proxy  string
-	close  bool
+	target     string
+	noRedirect bool
+	header     http.Header
+	body       string
+	proxy      string
+	close      bool
 }
 
 type stateProbeUpstream struct {
@@ -39,7 +41,7 @@ func (u *stateProbeUpstream) Do(req *http.Request, proxyURL string, _ int64, _ i
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	raw, _ := io.ReadAll(req.Body)
-	u.calls = append(u.calls, stateProbeCall{header: req.Header.Clone(), body: string(raw), proxy: proxyURL, close: req.Close})
+	u.calls = append(u.calls, stateProbeCall{target: req.URL.String(), noRedirect: HTTPUpstreamRedirectsDisabled(req.Context()), header: req.Header.Clone(), body: string(raw), proxy: proxyURL, close: req.Close})
 	if len(u.replies) == 0 {
 		return nil, errors.New("unexpected upstream call")
 	}
@@ -114,6 +116,33 @@ func runStateProbe(t *testing.T, account *Account, replies ...stateProbeReply) (
 	result := svc.ProbeOpenAICodexState(context.Background(), account, "")
 	require.NotNil(t, result)
 	return result, upstream
+}
+
+func TestProbeOpenAICodexStateCPR(t *testing.T) {
+	a := newCodexModelsAPIKeyTestAccount(internalCPRBaseURL)
+	a.ID = 86
+	a.Extra = map[string]any{OpenAICPRSessionHeadersKey: true, OpenAICPRUserRoutingKey: true}
+	u := &stateProbeUpstream{replies: []stateProbeReply{stateProbeMint("sample"), {status: 200, body: stateProbeCompletedStream}, {status: 200, body: stateProbeCompletedStream}}}
+	s := newCodexModelsAPIKeyTestService(u)
+	s.cfg.Security.URLAllowlist.AllowCPRInternalHTTP = true
+	got := s.ProbeOpenAICodexState(context.Background(), a, "")
+	require.Equal(t, OpenAICodexStateHealthy, got.Verdict)
+	require.Len(t, u.calls, 2)
+	for _, call := range u.calls {
+		require.Equal(t, internalCPRBaseURL+"/responses", call.target)
+		require.True(t, call.noRedirect)
+		require.Empty(t, call.header.Get("Cookie"))
+		require.Empty(t, call.header.Get("ChatGPT-Account-Id"))
+		require.NotEmpty(t, call.header.Get("Authorization"))
+		require.NotEmpty(t, call.header.Get("Session-Id"))
+		require.Equal(t, u.calls[0].header.Get("Session-Id"), call.header.Get("Session-Id"))
+		require.Equal(t, "4503599627370582", call.header.Get("X-Sub2api-User-Id"))
+		require.Equal(t, "4503599627370582", call.header.Get("X-Sub2api-Key-Id"))
+	}
+	require.Equal(t, "sample", u.calls[1].header.Get(openAICodexTurnStateHeader))
+	got = s.ProbeOpenAICodexState(context.Background(), a, "")
+	require.Equal(t, OpenAICodexStateInconclusive, got.Verdict)
+	require.Equal(t, OpenAICodexStateFailureNoTicket, got.Failure)
 }
 
 func TestProbeOpenAICodexStateHealthyWhenContinuationKeepsTicket(t *testing.T) {

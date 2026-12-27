@@ -505,6 +505,41 @@ func TestAccountHandlerSyncUpstreamModelsPreviewRejectsUnavailableProxy(t *testi
 	}
 }
 
+func TestAccountHandlerSyncUpstreamModelsPreviewCPR(t *testing.T) {
+	for _, tc := range []struct {
+		url     string
+		enabled bool
+		ok      bool
+	}{
+		{"http://codex-proxy-rs:8080/v1", true, true},
+		{"http://codex-proxy-rs:8080/v1/", true, true},
+		{"http://codex-proxy-rs:8080/v1", false, false},
+		{"http://codex-proxy-rs:8081/v1", true, false},
+	} {
+		svc := newStubAdminService()
+		upstream := &syncUpstreamHTTPUpstream{resp: &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"data":[{"id":"demo","reasoning":false,"input_modalities":["text"],"context_window":128000,"max_output_tokens":4096}]}`))}}
+		cfg := &config.Config{}
+		cfg.Security.URLAllowlist.AllowCPRInternalHTTP = tc.enabled
+		tests := service.NewAccountTestService(nil, nil, nil, nil, nil, upstream, cfg, nil)
+		handler := NewAccountHandler(svc, nil, nil, nil, nil, nil, nil, nil, tests, nil, nil, nil, nil, nil)
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodPost, "/api/v1/admin/accounts/models/sync-upstream-preview", strings.NewReader(`{"platform":"openai","type":"apikey","api_key":"fixture","base_url":"`+tc.url+`"}`))
+		handler.SyncUpstreamModelsPreview(c)
+		require.Empty(t, svc.createdAccounts)
+		if !tc.ok {
+			require.Empty(t, upstream.requests)
+			require.GreaterOrEqual(t, rec.Code, 400)
+			continue
+		}
+		require.Equal(t, 200, rec.Code)
+		require.Contains(t, rec.Body.String(), "demo")
+		require.Len(t, upstream.requests, 1)
+		require.Equal(t, "http://codex-proxy-rs:8080/v1/models", upstream.requests[0].URL.String())
+		require.True(t, service.HTTPUpstreamRedirectsDisabled(upstream.requests[0].Context()))
+	}
+}
+
 func TestAccountHandlerSyncUpstreamModelsPreviewReportsUpstreamAuthenticationFailure(t *testing.T) {
 	upstream := &syncUpstreamHTTPUpstream{resp: &http.Response{
 		StatusCode: http.StatusUnauthorized,

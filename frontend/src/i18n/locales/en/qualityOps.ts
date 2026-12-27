@@ -162,7 +162,8 @@ export default {
   "trigger5xxHint": "Applies only to this rule’s OAuth account. An HTTP or in-stream 5xx immediately queues a test: ticket check when supported, candy question for BPS and other unsupported routes. Errors coalesce while the account is queued or being tested; no 60-second cooldown. Keeps the cron schedule and excludes check errors. BPS candy results do not prove direct-route recovery.",
   "bulkAccountSelectionHint": "Combine group, type and search filters. Select all includes every matching page and only accounts with existing rules. Changing filters keeps your selection.",
   "accountNoRule": "No rule",
-  "probeAccountUnsupported": "This account does not support the subscription check. Use an OpenAI OAuth or Setup Token account.",
+  "cprProbeHint": "CPR: choose Observe only. This checks a dedicated diagnostic route. Missing turn state is inconclusive.",
+  "probeAccountUnsupported": "Select OpenAI OAuth, Setup Token or a CPR channel with user routing.",
   "setupTokenAccounts": "Setup Token accounts",
 
   "conflictChecks": "Which checks can prevent restoration?",

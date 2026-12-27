@@ -2961,16 +2961,13 @@ describe('CreateAccountModal OpenAI ignore default service_tier downgrade', () =
     await wrapper.get(credential).setValue('fixture')
     await wrapper.get('form#create-account-form').trigger('submit.prevent')
     await flushPromises()
-    expect(createAccountMock).not.toHaveBeenCalled()
-    await wrapper.get('[data-testid="select-pricing-groups"]').trigger('click')
-    await wrapper.get('form#create-account-form').trigger('submit.prevent')
-    await flushPromises()
+    expect(createAccountMock).toHaveBeenCalledTimes(1)
     expect(createAccountMock.mock.calls[0]?.[0]).toMatchObject({
       platform: 'openai', type: 'apikey',
       credentials: { base_url: 'https://cpr.example.test/v1' },
       upstream_billing_probe_enabled: false,
       upstream_billing_group_sync_enabled: false,
-      group_ids: [1, 2],
+      group_ids: [],
       extra: {
         openai_cpr_session_headers: true, openai_cpr_user_routing: true,
         openai_responses_mode: 'force_responses', openai_apikey_responses_websockets_v2_mode: 'http_bridge'

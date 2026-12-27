@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -142,6 +144,11 @@ func (s *OpenAIGatewayService) probeOpenAICodexState(ctx context.Context, accoun
 		return result
 	}
 
+	if account.UsesCPRUserRouting() {
+		s.probeCPRState(ctx, account, result, proxy)
+		return result
+	}
+
 	token, authMode, err := s.GetAccessToken(ctx, account)
 	if err != nil {
 		result.fail(OpenAICodexStateFailureAccountError, "账号认证失败，无法取得访问令牌", SanitizeUpstreamErrorMessage(truncateString(err.Error(), openAICodexStateProbeMaxDetailByte)))
@@ -159,6 +166,36 @@ func (s *OpenAIGatewayService) probeOpenAICodexState(ctx context.Context, accoun
 		return s.fireOpenAICodexStateShot(ctx, account, token, upstreamModel, proxy, state, cookie)
 	})
 	return result
+}
+
+// CPR 只测渠道，不借用业务用户的绑定。以 2^52 起的保留编号标识诊断流量，
+// 两次请求使用同一个独立会话，不转发 ChatGPT 账号头或 Cookie。
+func (s *OpenAIGatewayService) probeCPRState(ctx context.Context, a *Account, result *OpenAICodexStateProbeResult, proxy string) {
+	base, err := s.validateAccountBaseURL(a, a.GetOpenAIBaseURL())
+	if err != nil || a.ID <= 0 || a.ID >= 1<<52 || strings.TrimSpace(a.GetOpenAIApiKey()) == "" {
+		result.fail(OpenAICodexStateFailureAccountError, "CPR 地址、账号编号或凭据不可用", "")
+		return
+	}
+	target, err := url.Parse(buildOpenAIResponsesURL(base))
+	if err != nil || target.User != nil || target.RawQuery != "" || target.Fragment != "" {
+		result.fail(OpenAICodexStateFailureAccountError, "CPR 请求地址无效", "")
+		return
+	}
+	actor := strconv.FormatInt(1<<52+a.ID, 10)
+	session := uuid.NewString()
+	runOpenAICodexStateProbe(ctx, result, "", func(state, _ string) (openAICodexStateShot, error) {
+		return fireOpenAICodexStateShotRequest(ctx, make(http.Header), result.Model, state, "", func(req *http.Request) (*http.Response, error) {
+			dest := *target
+			req.URL, req.Host = &dest, dest.Host
+			req.Header.Del("session_id")
+			req.Header.Set("session-id", session)
+			req.Header.Set("X-Sub2api-User-Id", actor)
+			req.Header.Set("X-Sub2api-Key-Id", actor)
+			req.Header.Set("Authorization", "Bearer "+a.GetOpenAIApiKey())
+			req = req.WithContext(WithHTTPUpstreamRedirectsDisabled(WithHTTPUpstreamProfile(req.Context(), HTTPUpstreamProfileOpenAI)))
+			return s.httpUpstream.Do(req, proxy, a.ID, a.Concurrency)
+		})
+	})
 }
 
 func (s *OpenAIGatewayService) codexProbeProxy(ctx context.Context, account *Account) (string, error) {
@@ -324,8 +361,8 @@ func openAICodexStateProbeUnsupportedReason(account *Account, requestedModel str
 	switch {
 	case account == nil:
 		return "账号不存在"
-	case !account.IsOpenAIOAuthLike():
-		return "探针只适用于 OpenAI ChatGPT 订阅（OAuth）账号"
+	case !account.IsOpenAIOAuthLike() && !account.UsesCPRUserRouting():
+		return "探针只适用于 OpenAI 订阅账号或启用用户路由的 CPR 渠道"
 	case account.IsSyntheticUITest():
 		return "测试数据账号不向上游发真实请求，探针不适用"
 	case account.IsOpenAIAgentIdentity():

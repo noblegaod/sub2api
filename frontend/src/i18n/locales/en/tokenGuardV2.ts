@@ -1,6 +1,7 @@
 export default {
   operationFailure: {
   manual: {
+    cprOwner: 'CPR manages OAuth for this account. Reauthorize it in CPR Credential Operations.',
     busy: 'An inspection is already running; wait for its result.',
     taskBusy: 'This account already has a re-login, authorization, or unresolved 2FA task. Review the existing task; for 2FA, open 2FA management to check its status and complete recovery.',
     totpBusy: 'This account has an unresolved 2FA task. Complete verification or recovery in 2FA management before editing the login configuration.',
@@ -239,6 +240,7 @@ sessionExport: {
   paused: 'Paused',
   edit: 'Edit',
   inspectNow: 'Probe now',
+  cprManaged: 'Managed by CPR',
   reloginNow: 'Re-login now',
   pause: 'Pause',
   resume: 'Resume',

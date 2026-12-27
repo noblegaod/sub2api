@@ -45,6 +45,39 @@ describe('Account monitor', () => {
     vi.clearAllMocks()
   })
 
+  it('counts only conclusive rounds and distinguishes a missing CPR window from zero', async () => {
+    const rule = example.rules[0]
+    const rounds = (['degraded', 'normal', 'error', 'limited', 'unknown'] as const).map((status, i) =>
+      ({ ...rule.rounds[0], id: i, status }))
+    vi.mocked(getMonitorSnapshot).mockResolvedValueOnce({ as_of: now, errors: [], accounts: [
+      { ...example, cpr_quota: 'ok', quota_at: now, used_5h: null, used_7d: 0, rules: [{ ...rule, rounds }] },
+      { ...example, name: 'other', id: 86, rules: [] }
+    ] })
+    const wrapper = open()
+    await flushPromises()
+    await wrapper.get('input[type=search]').setValue('#8')
+    expect(wrapper.findAll('tbody tr')).toHaveLength(1)
+    expect(wrapper.get('tbody').text()).toContain('降智率 50% · 1/2')
+    expect(wrapper.get('tbody').text()).toContain('未计入 3')
+    expect(wrapper.get('tbody').text()).toContain('未提供')
+    expect(wrapper.get('tbody').text()).toMatch(/7d\s*0%/)
+    wrapper.unmount()
+  })
+
+  it('sorts the entire selection before pagination and leaves missing samples last', async () => {
+    const accounts = Array.from({ length: 21 }, (_, i) => ({ ...example, id: i + 1, name: 'row-' + (i + 1), used_7d: i === 0 ? null : i / 21 }))
+    vi.mocked(getMonitorSnapshot).mockResolvedValueOnce({ as_of: now, accounts, errors: [] })
+    const wrapper = open()
+    await flushPromises()
+    await wrapper.get('select[aria-label="排序字段"]').setValue('used_7d')
+    expect(wrapper.get('tbody tr').text()).toContain('row-2#2')
+    await wrapper.get('button[aria-label="升序"]').trigger('click')
+    expect(wrapper.get('tbody tr').text()).toContain('row-21')
+    await wrapper.findAll('button').find(b => b.text() === '下一页')!.trigger('click')
+    expect(wrapper.get('tbody tr').text()).toContain('row-1')
+    wrapper.unmount()
+  })
+
   it('refreshes only live load, separates capacity and never runs checks in the background', async () => {
     const wrapper = open()
     await flushPromises()

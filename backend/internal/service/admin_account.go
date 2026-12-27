@@ -642,14 +642,11 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 	return account, nil
 }
 
-func (s *adminServiceImpl) validateCPRChannel(account *Account, groups []int64) error {
+func (s *adminServiceImpl) validateCPRChannel(account *Account) error {
 	if isInternalCPRBaseURL(account.GetOpenAIBaseURL()) {
 		if err := account.validateInternalCPR(s.cfg); err != nil {
 			return infraerrors.BadRequest("CPR_INTERNAL_URL_INVALID", err.Error())
 		}
-	}
-	if account.UsesCPRUserRouting() && len(groups) == 0 {
-		return infraerrors.BadRequest("CPR_GROUP_REQUIRED", "Choose at least one group for CPR")
 	}
 	return nil
 }
@@ -749,7 +746,7 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 		return nil, err
 	}
 	account.GroupIDs = append([]int64(nil), groupIDs...)
-	if err := s.validateCPRChannel(account, groupIDs); err != nil {
+	if err := s.validateCPRChannel(account); err != nil {
 		return nil, err
 	}
 	if err := s.validateExcelBPSProxySettings(ctx, account); err != nil {
@@ -1311,7 +1308,7 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 	}
 
 	// 先验证分组是否存在（在任何写操作之前）
-	if err := s.validateCPRChannel(account, gatewayGroupIDs); err != nil {
+	if err := s.validateCPRChannel(account); err != nil {
 		return nil, err
 	}
 	if input.GroupIDs != nil {

@@ -145,9 +145,10 @@ func qualityRuleScope(cfg *PelicanTestConfig) string {
 	return "quarantine"
 }
 
-// Same rule as the quality-ops account picker: probes only run on real OpenAI OAuth accounts.
+// Match the quality picker; actual CPR URL and credentials are checked at execution.
 func qualityProbeSupportsAccount(account QualityTemplateAccount) bool {
-	if account.Platform != PlatformOpenAI || (account.Type != AccountTypeOAuth && account.Type != AccountTypeSetupToken) {
+	cpr := account.Type == AccountTypeAPIKey && account.Extra[OpenAICPRSessionHeadersKey] == true && account.Extra[OpenAICPRUserRoutingKey] == true
+	if account.Platform != PlatformOpenAI || (account.Type != AccountTypeOAuth && account.Type != AccountTypeSetupToken && !cpr) {
 		return false
 	}
 	synthetic, _ := account.Extra["synthetic_ui_test"].(bool)
@@ -399,7 +400,7 @@ func (s *ScheduledTestService) syncQualityTemplate(ctx context.Context, t *Quali
 		if _, ok := taken[key]; ok {
 			continue
 		}
-		if probe && !qualityProbeSupportsAccount(account) {
+		if probe && (!qualityProbeSupportsAccount(account) || (account.Type == AccountTypeAPIKey && scope != "observation")) {
 			continue
 		}
 		plan := t.planFor(account.ID)

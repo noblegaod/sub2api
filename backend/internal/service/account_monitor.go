@@ -2,7 +2,10 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"sync"
 	"time"
 
@@ -53,6 +56,10 @@ func (m *Monitor503) Observe(code, message string, recovered bool) {
 }
 
 type MonitorAccount struct {
+	CPRQuota    string                          `json:"cpr_quota,omitempty"`
+	QuotaAt     *time.Time                      `json:"quota_at,omitempty"`
+	Reset5h     *time.Time                      `json:"reset_5h,omitempty"`
+	Reset7d     *time.Time                      `json:"reset_7d,omitempty"`
 	Guard       string                          `json:"guard,omitempty"`
 	ID          int64                           `json:"id"`
 	Name        string                          `json:"name"`
@@ -163,6 +170,103 @@ func monitorAccount(ctx context.Context, a *Account, now time.Time) *MonitorAcco
 	return row
 }
 
+// Only the fixed, explicitly enabled internal service receives the channel key.
+var monitorCPRClient = &http.Client{
+	Transport:     &http.Transport{IdleConnTimeout: 30 * time.Second},
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+type monitorSubscription struct {
+	Status     string     `json:"status"`
+	ObservedAt *time.Time `json:"observedAt"`
+	Windows    []struct {
+		Seconds     int        `json:"seconds"`
+		UsedPercent *float64   `json:"usedPercent"`
+		ResetAt     *time.Time `json:"resetAt"`
+	} `json:"windows"`
+}
+
+func (row *MonitorAccount) applySubscription(q monitorSubscription, now time.Time) {
+	switch q.Status {
+	case "empty", "pool":
+		row.CPRQuota = q.Status
+		return
+	case "single":
+		row.CPRQuota, row.QuotaAt = "missing", q.ObservedAt
+	default:
+		return
+	}
+	if q.ObservedAt == nil {
+		return
+	}
+	if now.Sub(*q.ObservedAt) >= openAICodexAutoPauseStaleAfter {
+		row.CPRQuota = "stale"
+		return
+	}
+	for _, w := range q.Windows {
+		if w.UsedPercent == nil || *w.UsedPercent < 0 || *w.UsedPercent > 100 || (w.ResetAt != nil && !w.ResetAt.After(now)) {
+			continue
+		}
+		u := *w.UsedPercent / 100
+		switch w.Seconds {
+		case 18000:
+			row.Used5h, row.Reset5h = &u, w.ResetAt
+		case 604800:
+			row.Used7d, row.Reset7d = &u, w.ResetAt
+		default:
+			continue
+		}
+		row.CPRQuota = "ok"
+	}
+}
+
+func (s *AccountMonitorService) readCPRQuotas(ctx context.Context, channels []*Account, rows map[int64]*MonitorAccount) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	slots := make(chan struct{}, 3)
+	var wg sync.WaitGroup
+	for _, a := range channels {
+		row := rows[a.ID]
+		row.Used5h, row.Used7d, row.CPRQuota = nil, nil, "unsupported"
+		if !isInternalCPRBaseURL(a.GetOpenAIBaseURL()) || a.validateInternalCPR(s.settings.cfg) != nil || a.GetOpenAIApiKey() == "" {
+			continue
+		}
+		row.CPRQuota = "unavailable"
+		select {
+		case <-ctx.Done():
+			continue
+		case slots <- struct{}{}:
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-slots }()
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, internalCPRBaseURL+"/usage", nil)
+			if err != nil {
+				return
+			}
+			req.Header.Set("Authorization", "Bearer "+a.GetOpenAIApiKey())
+			req.Header.Set("X-Sub2api-Quota", "1")
+			resp, err := monitorCPRClient.Do(req)
+			if err != nil {
+				return
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				return
+			}
+			var body struct {
+				Subscription monitorSubscription `json:"subscription"`
+			}
+			if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&body); err != nil {
+				return
+			}
+			row.applySubscription(body.Subscription, time.Now())
+		}()
+	}
+	wg.Wait()
+}
+
 // Only projected fields are cached. Never cache credentials, prompts or responses.
 func (s *AccountMonitorService) Snapshot(ctx context.Context) (*MonitorSnapshot, error) {
 	if _, scoped := ObserverGroupIDs(ctx); scoped {
@@ -185,6 +289,7 @@ func (s *AccountMonitorService) Snapshot(ctx context.Context) (*MonitorSnapshot,
 	snap := &MonitorSnapshot{AsOf: time.Now(), Accounts: []*MonitorAccount{}, Errors: []Monitor503{}}
 	rows := map[int64]*MonitorAccount{}
 	var ids []int64
+	var channels []*Account
 	for page := 1; ; page++ {
 		list, info, err := s.accounts.ListWithFilters(ctx, pagination.PaginationParams{Page: page, PageSize: opsAccountsPageSize, SortBy: "id", SortOrder: "asc"}, PlatformOpenAI, "", "", "", 0, "")
 		if err != nil {
@@ -196,6 +301,9 @@ func (s *AccountMonitorService) Snapshot(ctx context.Context) (*MonitorSnapshot,
 				continue
 			}
 			row := monitorAccount(ctx, a, snap.AsOf)
+			if a.UsesCPRUserRouting() {
+				channels = append(channels, a)
+			}
 			rows[row.ID] = row
 			ids = append(ids, row.ID)
 			snap.Accounts = append(snap.Accounts, row)
@@ -221,6 +329,12 @@ func (s *AccountMonitorService) Snapshot(ctx context.Context) (*MonitorSnapshot,
 				rule.timeline(policy.Fail, policy.Pass)
 			}
 		}
+	}
+	if len(channels) > 0 {
+		s.readCPRQuotas(ctx, channels, rows)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	s.snapshot = snap
 	return snap, nil

@@ -1,6 +1,7 @@
 export default {
   operationFailure: {
   manual: {
+    cprOwner: '此账号的 OAuth 授权由 CPR 管理。请到 CPR 的「凭证运维」重新授权。',
     busy: '已有巡检正在进行，请等待完成后查看结果。',
     taskBusy: '该账号已有重登、授权或未完成的 2FA 任务，请查看原任务；涉及 2FA 时，到「2FA 管理」确认状态并完成恢复。',
     totpBusy: '该账号有未完成的 2FA 任务，请先到「2FA 管理」完成验证或恢复，再编辑登录配置。',
@@ -239,6 +240,7 @@ sessionExport: {
   paused: '已暂停',
   edit: '编辑',
   inspectNow: '立即巡检',
+  cprManaged: 'CPR 托管',
   reloginNow: '立即重登',
   pause: '暂停',
   resume: '恢复',

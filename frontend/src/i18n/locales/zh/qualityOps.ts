@@ -162,7 +162,8 @@ export default {
   "trigger5xxHint": "仅对本规则的 OAuth 账号生效。HTTP 状态或流内错误任一判为 5xx，立即排队检测：支持质量检测时优先质量检测，BPS 等不支持的通道使用糖果题。同账号排队或检测中的错误合并，不设 60 秒冷却。保留定时计划，检测本身不再次触发；BPS 糖果题不作为直连恢复证据。",
   "bulkAccountSelectionHint": "分组、类型与搜索可组合筛选；全选包含所有匹配页，仅选择已有规则的账户。切换筛选保留已选账户。",
   "accountNoRule": "暂无规则",
-  "probeAccountUnsupported": "该账户不支持订阅质量检测，请使用 OpenAI OAuth 或 Setup Token 账户。",
+  "cprProbeHint": "CPR 请选择「仅观察」。检测使用独立诊断路由，仅代表本次线路；未返回续接标识时显示无法判断。",
+  "probeAccountUnsupported": "请选择 OpenAI OAuth、Setup Token 或已启用用户路由的 CPR 渠道。",
   "setupTokenAccounts": "Setup Token 账户",
 
   "conflictChecks": "哪些检查会阻止自动恢复？",

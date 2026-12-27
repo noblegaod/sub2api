@@ -25,6 +25,10 @@ export interface MonitorRule {
 }
 
 export interface MonitorAccount {
+  cpr_quota?: 'ok' | 'pool' | 'empty' | 'missing' | 'unavailable' | 'stale' | 'unsupported'
+  quota_at?: string
+  reset_5h?: string
+  reset_7d?: string
   guard?: string
   id: number
   name: string

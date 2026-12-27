@@ -4812,7 +4812,7 @@ describe('EditAccountModal ollama_cloud regressions', () => {
 
   it('keeps CPR user routing on a switch to the private service', async () => {
     const account = {
-      ...buildAccount(), platform: 'openai', type: 'apikey', group_ids: [1], credentials_status: { has_api_key: true },
+      ...buildAccount(), platform: 'openai', type: 'apikey', group_ids: [], credentials_status: { has_api_key: true },
       credentials: { base_url: 'https://cpr.example.test/v1' },
       extra: { openai_cpr_session_headers: true, openai_cpr_user_routing: true }
     } as any
@@ -4824,6 +4824,7 @@ describe('EditAccountModal ollama_cloud regressions', () => {
     await wrapper.get('form#edit-account-form').trigger('submit.prevent')
     await flushPromises()
     expect(updateAccountMock.mock.calls[0]?.[1]).toMatchObject({
+      group_ids: [],
       credentials: { base_url: 'http://codex-proxy-rs:8080/v1' },
       extra: { openai_cpr_session_headers: true, openai_cpr_user_routing: true }
     })

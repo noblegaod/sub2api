@@ -28,6 +28,7 @@ vi.mock('@/api/admin/scheduledTests', () => {
 })
 vi.mock('@/api/admin/accounts', () => {
   const accountsAPI = {
+    getById: vi.fn(),
     list: vi.fn().mockResolvedValue({ items: [{ id: 1, name: 'Test account', platform: 'openai', type: 'oauth' }], total: 1 }),
     getAvailableModels: vi.fn().mockResolvedValue([]),
     getModelReasoning: vi.fn().mockResolvedValue({ supported_reasoning_levels: [], default_reasoning_level: '' }),
@@ -64,6 +65,27 @@ describe('quality operations', () => {
   const preset = (): QualityRulePreset => ({ id: 17, name: 'Saved probe', model_id: 'preset-model', cron_expression: '0 * * * *', enabled: false, max_results: 75,
     pelican_config: { question_kind: 'state_probe', test_channel: 'account', prompt: '', reasoning_effort: 'high', parallel_count: 1,
       quality: { action: 'observe_only', expected_answer: '', remove_group_ids: [], auto_restore: false } }, created_at: '', updated_at: '' })
+
+  it('opens a CPR probe for just the monitor account without creating a template', async () => {
+    const account = { id: 86, name: 'Relay', platform: 'openai', type: 'apikey', extra: { openai_cpr_user_routing: true, openai_cpr_session_headers: true } }
+    vi.mocked(accountsAPI.getById).mockResolvedValueOnce(account as any)
+    const wrapper = mount(AccountQualityView, {
+      props: { inlineEditor: { account } },
+      global: { plugins: [createPinia()], stubs: { Teleport: true } }
+    })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="monitor-target"]').text()).toContain('#86')
+    expect(wrapper.find('.quality-workspace').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="quality-account-picker"]').exists()).toBe(false)
+    await wrapper.get('#quality-rule-form').trigger('submit')
+    await flushPromises()
+    expect(scheduledTests.create).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(scheduledTests.create).mock.calls[0][0]).toMatchObject({
+      account_id: 86, pelican_config: { question_kind: 'state_probe', quality: { action: 'observe_only' } }
+    })
+    expect(wrapper.emitted('editor-close')).toHaveLength(1)
+    wrapper.unmount()
+  })
 
   it('uses the quality operations title above the shared navigation', async () => {
     const wrapper = mountView()

@@ -186,11 +186,39 @@ type patrolSettings struct {
 }
 
 func (s *patrolSettings) GetValue(_ context.Context, key string) (string, error) {
-	return s.values[key], nil
+	v, ok := s.values[key]
+	if !ok {
+		return "", ErrSettingNotFound
+	}
+	return v, nil
 }
 func (s *patrolSettings) Set(_ context.Context, key, value string) error {
 	s.values[key] = value
 	return nil
+}
+
+func TestStrictQualityPatrolFirstRead(t *testing.T) {
+	ctx := context.Background()
+	settings := &patrolSettings{values: map[string]string{}}
+	svc := &ScheduledTestService{settings: settings}
+	cfg, err := svc.GetStrictQualityPatrol(ctx)
+	require.NoError(t, err)
+	require.Equal(t, DefaultStrictQualityPatrolConfig(), *cfg)
+	require.Empty(t, settings.values)
+
+	settings.values[SettingKeyStrictQualityPatrol] = "{"
+	_, err = svc.GetStrictQualityPatrol(ctx)
+	require.Error(t, err)
+
+	draft := DefaultStrictQualityPatrolConfig()
+	draft.GroupIDs = []int64{10}
+	draft.ModelID = "sample"
+	saved, err := svc.UpdateStrictQualityPatrol(ctx, &draft)
+	require.NoError(t, err)
+	cfg, err = svc.GetStrictQualityPatrol(ctx)
+	require.NoError(t, err)
+	require.Equal(t, saved.GroupIDs, cfg.GroupIDs)
+	require.Equal(t, saved.ModelID, cfg.ModelID)
 }
 
 type patrolPlanRepo struct {

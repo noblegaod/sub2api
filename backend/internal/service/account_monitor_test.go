@@ -2,11 +2,35 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestAccountMonitorCPRQuota(t *testing.T) {
+	var q monitorSubscription
+	require.NoError(t, json.Unmarshal([]byte(`{"status":"single","observedAt":"2026-12-25T00:00:00Z","windows":[{"seconds":604800,"usedPercent":0,"resetAt":"2026-12-26T00:00:00Z"},{"seconds":18000,"usedPercent":80,"resetAt":"2026-12-25T00:15:00Z"}]}`), &q))
+	now := q.ObservedAt.Add(30 * time.Minute)
+	row := MonitorAccount{}
+	row.applySubscription(q, now)
+	require.Equal(t, "ok", row.CPRQuota)
+	require.NotNil(t, row.Used7d)
+	require.Zero(t, *row.Used7d)
+	require.Nil(t, row.Used5h)
+	row = MonitorAccount{}
+	row.applySubscription(q, *q.ObservedAt)
+	require.Equal(t, 0.8, *row.Used5h)
+	row = MonitorAccount{}
+	row.applySubscription(q, now.Add(3*time.Hour))
+	require.Equal(t, "stale", row.CPRQuota)
+	require.Nil(t, row.Used7d)
+	q.Status = "pool"
+	row.applySubscription(q, now)
+	require.Equal(t, "pool", row.CPRQuota)
+	require.Nil(t, row.Used7d)
+}
 
 func TestAccountMonitorTimeline(t *testing.T) {
 	at := time.Now()

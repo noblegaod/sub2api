@@ -42,6 +42,7 @@ export interface TokenGuardV2Task {
 }
 
 export interface TokenGuardV2Account {
+  cpr_managed?: boolean
   refresh_failure?: CredentialOperationFailure
   probe_failure?: CredentialOperationFailure
   relogin_fail_streak?: number

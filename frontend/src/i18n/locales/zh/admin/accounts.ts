@@ -1213,7 +1213,7 @@ export default {
         cprRefreshHelp: '保存后停止此账号在 Sub2API 的调度、主令牌刷新和自动重登，同时停止依赖它的影子账号。请等待现有请求结束再导出。取消交接后需重新授权并开启调度。',
         cprInternalUrl: '使用 CPR 内网地址（需启用专用网络，请勿设置代理）',
         cprGroupOccupied: '分组「{groups}」可以添加多个 CPR 账号，每个账号独立使用自己的 Client Key。',
-        cprDedicatedGroup: '请至少选择一个分组。用户绑定只对实际选中的 CPR 渠道生效。',
+        cprDedicatedGroup: '分组可选。留空时不自动加入默认组，保存后可随时绑定。',
         cprChannel: 'Codex Proxy · 按用户路由',
         cprBaseUrl: '填写 CPR 服务的自定义 Base URL，如 https://cpr.example.com/v1。请在 CPR 会话路由选择「Sub2API 用户」并指定专用密钥。',
         cprClientKey: '填写 CPR 的专用 Client Key（不是管理密钥）。会传递用户和密钥编号，不传邮箱或用户密钥原文。',

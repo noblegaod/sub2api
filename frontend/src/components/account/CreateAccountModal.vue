@@ -7261,10 +7261,6 @@ const handleSubmit = async () => {
     return
   }
 
-  if (isCPR.value && !form.group_ids.length) {
-    appStore.showError(t('admin.accounts.openai.cprDedicatedGroup'))
-    return
-  }
   if (isCPR.value && !isCustomOpenAIBaseUrl(apiKeyBaseUrl.value)) {
     appStore.showError(t('admin.accounts.openai.cprBaseUrl'))
     return

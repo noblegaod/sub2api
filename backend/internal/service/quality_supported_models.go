@@ -264,6 +264,9 @@ func (s *ScheduledTestService) validateQualityAccountModels(ctx context.Context,
 		if account == nil {
 			return ErrAccountNotFound
 		}
+		if account.UsesCPRUserRouting() && (plan.PelicanConfig.Quality.Action != QualityActionObserveOnly || !isOpenAICodexStateProbePlan(plan.PelicanConfig)) {
+			return infraerrors.BadRequest("CPR_QUALITY_OBSERVE_ONLY", "CPR 渠道请使用订阅质量检测和仅观察，账号调度由 CPR 管理")
+		}
 		for _, model := range qualityPlanModels(plan) {
 			if !qualityAccountAllowsModel(account, model) {
 				return infraerrors.BadRequest("QUALITY_MODEL_NOT_ALLOWED", "账号检测策略不允许所选模型，请核对模型映射、账号权限和检测通道")

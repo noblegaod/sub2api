@@ -3617,7 +3617,7 @@ func (h *AccountHandler) SyncUpstreamModelsPreview(c *gin.Context) {
 		tempAccount.Proxy = proxy
 	}
 
-	catalog, err := h.accountTestService.SyncUpstreamModelCatalog(c.Request.Context(), tempAccount)
+	catalog, err := h.accountTestService.PreviewUpstreamModelCatalog(c.Request.Context(), tempAccount)
 	if err != nil {
 		var syncErr *service.UpstreamModelSyncError
 		if errors.As(err, &syncErr) {

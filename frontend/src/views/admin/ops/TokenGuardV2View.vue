@@ -106,7 +106,8 @@
                   <div class="actions">
                     <button class="link-btn" :disabled="mutationBusy" @click="openEdit(item)">{{ t('tokenGuardV2.edit') }}</button>
                     <button class="link-btn" :disabled="mutationBusy" @click="probe(item)">{{ t('tokenGuardV2.inspectNow') }}</button>
-                    <button class="link-btn" :disabled="mutationBusy" @click="relogin(item)">{{ t('tokenGuardV2.reloginNow') }}</button>
+                    <span v-if="item.cpr_managed" class="badge">{{ t('tokenGuardV2.cprManaged') }}</span>
+                    <button v-else class="link-btn" :disabled="mutationBusy" @click="relogin(item)">{{ t('tokenGuardV2.reloginNow') }}</button>
                     <button v-if="item.auto_relogin_exhausted" class="link-btn" :data-testid="'resume-budget-' + item.account_id" :disabled="mutationBusy || loading" @click="resumeBudget(item)">{{ t('tokenGuardV2.resumeReloginBudget') }}</button>
                     <OpenAITOTPDialog :account-id="item.account_id" :account-name="item.account_name" :configured="!!(item.login_config?.password_configured && item.login_config?.totp_configured)" />
                     <button class="link-btn danger-text" :disabled="mutationBusy" @click="remove(item)">{{ t('tokenGuardV2.remove') }}</button>
@@ -381,6 +382,7 @@ const selectableAccounts = computed(() => {
 })
 
 const manualErrors: Record<string, string> = {
+  OPENAI_CPR_REFRESH_OWNER: 'cprOwner',
   TOKEN_GUARD_V2_PROBE_BUSY: 'busy',
   OPENAI_REAUTH_TASK_ACTIVE: 'taskBusy', OPENAI_REAUTH_TASK_ALREADY_ACTIVE: 'taskBusy',
   TOTP_ACCOUNT_BUSY: 'totpBusy', TOKEN_GUARD_V2_BUDGET_BUSY: 'budgetBusy',
@@ -448,6 +450,7 @@ function automationState(item: TokenGuardV2Account) {
   return 'inspectionPending'
 }
 function automationLabel(item: TokenGuardV2Account) {
+  if (item.cpr_managed) return t('tokenGuardV2.operationFailure.manual.cprOwner')
   const state = automationState(item)
   if (state === 'exhausted') return t('tokenGuardV2.reloginBudgetExhausted')
   if (state === 'waiting') return t('tokenGuardV2.automationStates.waiting', { count: item.fail_streak, limit: status.fail_streak_threshold })

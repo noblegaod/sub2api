@@ -229,6 +229,17 @@ func visibleUpstreamModelIDs(account *Account, models []string) []string {
 	return filtered
 }
 
+// PreviewUpstreamModelCatalog 只为固定的内网 CPR 目录补齐未保存账号缺少的渠道信息。
+// 与已保存账号共用服务开关、代理校验和禁止跳转策略，不修改草稿或持久化账号。
+func (s *AccountTestService) PreviewUpstreamModelCatalog(ctx context.Context, draft *Account) (*UpstreamModelCatalog, error) {
+	if draft != nil && draft.ID == 0 && draft.Platform == PlatformOpenAI && draft.Type == AccountTypeAPIKey && isInternalCPRBaseURL(draft.GetOpenAIBaseURL()) {
+		relay := *draft
+		relay.Extra = map[string]any{OpenAICPRSessionHeadersKey: true, OpenAICPRUserRoutingKey: true}
+		return s.SyncUpstreamModelCatalog(ctx, &relay)
+	}
+	return s.SyncUpstreamModelCatalog(ctx, draft)
+}
+
 // SyncUpstreamModelCatalog fetches the account's live model list, enriches
 // missing capability fields from the provider registry used by the upstream,
 // and persists a normalized account snapshot when complete metadata is available.

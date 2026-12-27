@@ -1,6 +1,6 @@
 <template>
-  <AppLayout>
-    <div class="quality-workspace">
+  <component :is="inlineEditor ? 'div' : AppLayout">
+    <div v-if="!inlineEditor" class="quality-workspace">
       <UpstreamPools :user-id="auth.user?.id" />
       <SmartOpsPageHeader :title="t('qualityOps.title')" :description="t('qualityOps.workspaceHint')">
         <template #actions>
@@ -161,13 +161,15 @@
         <label v-if="!bulkEditing && !savingPreset" class="block space-y-1"><span>{{ t('qualityOps.ruleName') }}</span><input v-model.trim="form.pelican_config.rule_name" maxlength="100" class="input" data-testid="quality-rule-name-input" /></label>
         <p v-if="editingTemplate" class="template-hint" data-testid="quality-template-edit-hint">{{ t('qualityOps.templateEditHint', { count: editingTemplateRecord?.plan_ids.length ?? 0 }) }}</p>
         <p v-else-if="editing && planTemplate[editing]" class="template-hint" data-testid="quality-plan-template-hint">{{ t('qualityOps.planFromTemplate', { id: planTemplate[editing] }) }}</p>
-        <QualityAccountSelector v-if="!editing && !savingPreset" v-model="pickerAccountIds" v-model:search="search" v-model:group="accountGroup" v-model:type="accountType" data-testid="quality-account-picker"
+        <p v-if="inlineEditor?.account" class="template-hint" data-testid="monitor-target">{{ inlineEditor.account.name }} · #{{ inlineEditor.account.id }}</p>
+        <QualityAccountSelector v-else-if="!editing && !savingPreset" v-model="pickerAccountIds" v-model:search="search" v-model:group="accountGroup" v-model:type="accountType" data-testid="quality-account-picker"
           v-model:statuses="accountStatuses" v-model:scope="accountScope"
           :accounts="accounts" :groups="groups" :accounts-loading="accountsLoading" :selecting-accounts="selectingAccounts" :accounts-error="accountsError"
           :account-page="accountPage" :account-pages="accountPages" :accounts-total="accountsTotal" :bulk="bulkEditing" :scope-locked="!!editingTemplate" :hide-scope="copying" :selection-hint="copying ? t('qualityOps.copyAccountHint') : undefined" :disabled-reason="accountDisabledReason"
           @search="searchAccounts" @select-page="selectCurrentPage" @select-all="selectMatchingAccounts" @clear="clearAccountSelection" />
         <div v-if="editsField('test')" class="space-y-2">
           <label class="block space-y-1"><span>{{ t('qualityOps.questionKind') }} <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.ciallo" :user-id="auth.user?.id" /></span><select v-model="form.pelican_config.question_kind" class="input" data-testid="quality-question-kind" @change="selectQuestionKind"><option value="candy">{{ t('qualityOps.questionCandy') }}</option><option value="ciallo">{{ t('qualityOps.ciallo.title') }}</option><option value="random_reasoning">{{ t('qualityOps.questionRandom') }}</option><option :value="STATE_PROBE_QUESTION">{{ t('qualityOps.questionStateProbe') }}</option></select></label>
+          <p v-if="isProbe" class="text-sm text-gray-500">{{ t('qualityOps.cprProbeHint') }}</p>
           <p v-if="isProbe" class="text-sm text-gray-500" data-testid="quality-probe-hint">{{ t('qualityOps.probeHint') }}</p>
           <label v-else class="block space-y-1"><span>{{ t('qualityOps.testChannel') }}</span><select v-model="form.pelican_config.test_channel" class="input" data-testid="quality-test-channel" @change="selectTestChannel"><option value="account">{{ t('qualityOps.accountChannel') }}</option><option value="bps">{{ t('qualityOps.bpsChannel') }}</option></select></label>
           <p v-if="form.pelican_config.test_channel === 'bps'" class="text-sm text-gray-500" data-testid="quality-bps-observation-hint">{{ t('qualityOps.bpsObservationHint') }}</p>
@@ -325,7 +327,7 @@
       <template #footer><div class="flex justify-end gap-2"><button class="btn btn-secondary" :disabled="templateDeleting" @click="templateDeleteTarget = null">{{ t('qualityOps.cancel') }}</button><button class="btn bg-red-600 text-white hover:bg-red-700" :disabled="templateDeleting" data-testid="quality-confirm-delete-template" @click="confirmTemplateDelete">{{ t('qualityOps.delete') }}</button></div></template>
     </BaseDialog>
     <BaseDialog :show="discardPrompt" :title="t('qualityOps.unsavedTitle')" width="narrow" @close="discardPrompt = false"><p>{{ t('qualityOps.unsavedHint') }}</p><template #footer><div class="flex justify-end gap-2"><button class="btn btn-secondary" @click="discardPrompt = false">{{ t('qualityOps.keepEditing') }}</button><button class="btn btn-primary" @click="discardPrompt = false; showForm = false">{{ t('qualityOps.discard') }}</button></div></template></BaseDialog>
-  </AppLayout>
+  </component>
 </template>
 
 <script setup lang="ts">
@@ -358,6 +360,8 @@ import QualityModelShortcuts from '@/components/admin/operations/QualityModelSho
 import { qualityAccountStatusOptions, qualityAccountTypeOptions } from '@/utils/qualityAccountFilter'
 import type { AccountListItem, QualityBPSPolicy, QualityJudgeConfig, QualityPolicy, ScheduledTestPlan, ScheduledTestResult } from '@/types'
 
+const props = defineProps<{ inlineEditor?: { account?: { id: number; name: string }; planId?: number } }>()
+const emit = defineEmits<{ 'editor-close': [message: string] }>()
 const { t, te } = useI18n()
 const store = useAccountQualityStore(), auth = useAuthStore()
 const { plans, groups, operations, templates, presets } = storeToRefs(store)
@@ -437,7 +441,8 @@ function accountDisabledReason(account: AccountListItem) {
   return ''
 }
 function supportsStateProbeAccount(account: AccountListItem) {
-  return account.platform === 'openai' && ['oauth', 'setup-token'].includes(account.type) && account.extra?.synthetic_ui_test !== true
+  const cpr = account.type === 'apikey' && account.extra?.openai_cpr_session_headers === true && account.extra?.openai_cpr_user_routing === true
+  return account.platform === 'openai' && (cpr || ['oauth', 'setup-token'].includes(account.type)) && account.extra?.synthetic_ui_test !== true
 }
 const knownAccounts = new Map<number, AccountListItem>()
 function rememberAccounts(items: AccountListItem[]) { for (const account of items) knownAccounts.set(account.id, account) }
@@ -804,7 +809,8 @@ function newPlan() {
   closeDetails(); invalidateAccountRequests(); error.value = ''; editing.value = null; editingTemplate.value = null; form.value = defaults()
   selectedAccounts.value = []; search.value = ''; accountGroup.value = ''; accountType.value = ''
   accountStatuses.value = ['active']; accountScope.value = 'all'
-  showForm.value = true; initialForm.value = formSnapshot(); void searchAccounts()
+  showForm.value = true; initialForm.value = formSnapshot()
+  if (!props.inlineEditor?.account) void searchAccounts()
   if (!groups.value.length) void store.refreshGroups()
 }
 function reusedForm(rule: Pick<ScheduledTestPlan, 'model_id' | 'cron_expression' | 'enabled' | 'max_results' | 'pelican_config'>): ReturnType<typeof defaults> {
@@ -1013,6 +1019,10 @@ function editPreset() {
 }
 async function save() {
   if (busy.value || ownershipWorking.value || selectingAccounts.value) return
+  if (props.inlineEditor?.account && !editing.value) {
+    accountScope.value = 'manual'
+    selectedAccounts.value = [props.inlineEditor.account.id]
+  }
   if ((copying.value || savingPreset.value) && !canCopyRules.value) { error.value = t(savingPreset.value ? 'qualityOps.reusePermission' : 'qualityOps.copyPermission'); return }
   if (editing.value && ownershipBlocked.value) { error.value = t('qualityOps.scopeConflictHelp'); return }
   if (bulkEditing.value) { await saveBulkRules(); return }
@@ -1311,7 +1321,40 @@ function retryDetails() {
 function navigateOperation(offset: number) { const next = filteredOperations.value[operationIndex.value + offset]; if (next) void operationDetails(next) }
 watch(() => identity(), () => { resetReuse(); error.value = notice.value = ''; closeDetails(); showForm.value = false; copying.value = false; copySourceAccountId.value = null; savingPreset.value = false; editingPreset.value = null; presetName.value = ''; sourceAccountId.value = sourceRuleId.value = selectedPresetId.value = ''; discardPrompt.value = false; deleteTargets.value = []; deleteError.value = deleteProgress.value = ''; editingTemplate.value = null; templateDeleteTarget.value = null; templatePending.value = {}; accounts.value = []; knownAccounts.clear(); selectedRuleIds.value = []; bulkRuleIds.value = []; bulkEditing.value = false; accountRequest++; judgeModelsRequest++ })
 const operationsRoute = useRoute()
+watch(showForm, (visible, wasOpen) => {
+  if (props.inlineEditor && wasOpen && !visible) emit('editor-close', '')
+})
+async function openInlineEditor(target: NonNullable<typeof props.inlineEditor>) {
+  try {
+    await Promise.all([store.refreshRules(true), store.refreshGroups()])
+    if (!alive) return
+    if (store.rulesError) throw new Error(store.rulesError)
+    if (target.planId) {
+      const plan = plans.value.find(p => p.id === target.planId && p.account_id === target.account?.id)
+      if (!plan || plan.pelican_config?.quality?.action === 'openai_two_fa_admission') throw new Error(t('qualityOps.copyUnsupported'))
+      edit(plan)
+      return
+    }
+    const account = target.account ? await accountsAPI.getById(target.account.id) : undefined
+    if (!alive) return
+    newPlan()
+    accountScope.value = 'manual'
+    form.value.pelican_config.quality.action = 'observe_only'
+    if (account) {
+      rememberAccounts([account])
+      selectedAccounts.value = [account.id]
+      if (supportsStateProbeAccount(account)) {
+        form.value.pelican_config.question_kind = STATE_PROBE_QUESTION
+        selectQuestionKind()
+      }
+    }
+    initialForm.value = formSnapshot()
+  } catch (e) {
+    if (alive) emit('editor-close', message(e))
+  }
+}
 onMounted(() => {
+  if (props.inlineEditor) { void openInlineEditor(props.inlineEditor); return }
   const planId = Number(operationsRoute?.query.plan_id)
   if (Number.isSafeInteger(planId) && planId > 0) store.selectedPlanId = planId
   void load()
@@ -1323,8 +1366,10 @@ onBeforeUnmount(() => { alive = false; accountSelectionRequest++; detailRequest+
 </script>
 
 <style scoped>
-.quality-workspace { height: calc(100dvh - 8rem - 1px); min-height: 34rem; @apply flex w-full min-w-0 flex-col gap-4 text-gray-900 dark:text-gray-100; }
-.quality-workspace > :not(.workspace-columns) { flex-shrink: 0; }
+.quality-workspace { @apply flex w-full min-w-0 flex-col gap-4 text-gray-900 dark:text-gray-100; }
+@media (min-width: 1280px) {
+  .workspace-columns { height: clamp(30rem, 65dvh, 64rem); }
+}
 .detail-footer .btn { @apply inline-flex items-center gap-2; }
 .updated-label { @apply mr-2 hidden text-xs tabular-nums text-gray-400 xl:block; }
 .workspace-message { @apply flex items-center justify-between gap-4 rounded-xl border px-4 py-3 text-sm; }
@@ -1340,7 +1385,7 @@ onBeforeUnmount(() => { alive = false; accountSelectionRequest++; detailRequest+
 .summary-cell strong { @apply mt-1 block text-2xl font-semibold tabular-nums tracking-tight; }
 .summary-cell strong small { @apply text-sm font-normal text-gray-400; }
 .summary-link { @apply ml-auto inline-flex items-center gap-1 text-xs text-primary-600; }
-.workspace-columns { display: grid; grid-template-columns: clamp(320px, 30%, 480px) minmax(0, 1fr); gap: 16px; flex: 1; min-height: 0; }
+.workspace-columns { display: grid; grid-template-columns: clamp(320px, 30%, 480px) minmax(0, 1fr); gap: 16px; }
 .workspace-panel { @apply flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-gray-200/80 bg-white shadow-sm dark:border-dark-700 dark:bg-dark-900; }
 .panel-heading { @apply flex shrink-0 items-center justify-between gap-3 px-5 pb-4 pt-5; }
 .panel-heading h3 { @apply flex items-center gap-2 text-base font-semibold; }
@@ -1516,7 +1561,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   .rule-model, .rule-schedule, .rule-actions { margin-top: 8px; }
 }
 @media (max-width: 1279px) {
-  .quality-workspace { height: auto; min-height: 0; }
   .workspace-columns { grid-template-columns: minmax(0, 1fr); }
   .rules-panel { height: clamp(24rem, 60dvh, 42rem); }
   .operations-panel { height: clamp(28rem, 70dvh, 52rem); }

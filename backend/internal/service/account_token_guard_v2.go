@@ -160,6 +160,7 @@ type AccountTokenGuardV2AccountInput struct {
 }
 
 type AccountTokenGuardV2Account struct {
+	CPRManaged           bool                        `json:"cpr_managed"`
 	RefreshFailure       *CredentialOperationFailure `json:"refresh_failure,omitempty"`
 	ProbeFailure         *CredentialOperationFailure `json:"probe_failure,omitempty"`
 	ReloginFailStreak    int                         `json:"relogin_fail_streak"`
@@ -403,6 +404,7 @@ func (s *AccountTokenGuardV2Service) recordView(ctx context.Context, record Acco
 		ProbeState: record.ProbeState, ProbeDetail: safeProbeOperationDetail(record.ProbeState, record.ProbeDetail), ProbeFailure: probeOperationFailure(record.ProbeState, record.ProbeDetail, record.LastProbeAt), FailStreak: record.FailStreak,
 		LastProbeAt: record.LastProbeAt, LastReauthAt: lastReauthAt, NextProbeAt: record.NextProbeAt,
 		CooldownUntil: record.CooldownUntil, BlockedReason: record.BlockedReason,
+		CPRManaged:  account.CPRManagesOAuth(),
 		LoginConfig: reauthStatus.Config, LatestTask: reauthStatus.Task,
 	}, nil
 }

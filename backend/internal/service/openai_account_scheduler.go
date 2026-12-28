@@ -619,6 +619,10 @@ func (s *defaultOpenAIAccountScheduler) Select(
 				err = denied
 			}
 			if selection != nil {
+				// CPR 续写可经会话层选回原渠道；归属复检通过后保留响应命中标记。
+				if pointerOwner > 0 && selection.Account.ID == pointerOwner && selection.Account.UsesCPRUserRouting() {
+					decision.StickyPreviousHit = true
+				}
 				if parseExtraInt(selection.Account.Extra["upstream_pool_id"]) > 0 {
 					evidence := upstreamCostEvidence(s.stats, ctx, selection.Account, req.GroupID, req.RequestedModel, priorityObservationFromContext(ctx, req.RequestedModel).endpoint, time.Now())
 					decision.UpstreamCost = &evidence

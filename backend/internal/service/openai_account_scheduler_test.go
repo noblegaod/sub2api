@@ -2434,6 +2434,33 @@ func TestOpenAIGatewayService_SelectAccountWithScheduler_PreviousResponseSticky(
 	}
 }
 
+func TestOpenAICPRVerifiedResponseOwnerSurvivesSessionScheduling(t *testing.T) {
+	ctx := context.Background()
+	groupID := int64(24)
+	account := Account{ID: 89, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Status: StatusActive,
+		Schedulable: true, GroupIDs: []int64{groupID}, Concurrency: 2,
+		Credentials: map[string]any{"base_url": internalCPRBaseURL},
+		Extra:       map[string]any{OpenAICPRSessionHeadersKey: true, OpenAICPRUserRoutingKey: true}}
+	svc := &OpenAIGatewayService{cfg: &config.Config{},
+		accountRepo: schedulerTestOpenAIAccountRepo{accounts: []Account{account}},
+		cache:       &schedulerTestGatewayCache{}, concurrencyService: NewConcurrencyService(schedulerTestConcurrencyCache{}),
+		rateLimitService: newOpenAIAdvancedSchedulerRateLimitService("true")}
+	require.NoError(t, svc.getOpenAIWSStateStore().BindResponseAccount(ctx, groupID, "resp_cpr", account.ID, time.Hour))
+	c, _ := newTurnStateTestContext(t, groupID, "user-session")
+	c.Set("api_key", &APIKey{ID: 7, GroupID: &groupID, UserID: 42})
+	SetOpenAIHTTPResponseOwner(c, 42, 7)
+	ctx = svc.WithOpenAIAgentMessageRecovery(ctx, c, []byte(`{"previous_response_id":"resp_cpr","input":"next"}`), "user-session", "gpt-5.1")
+	selection, decision, err := svc.SelectAccountWithScheduler(ctx, &groupID, "resp_cpr", "user-session", "gpt-5.1", nil, OpenAIUpstreamTransportAny, false)
+	require.NoError(t, err)
+	require.NotNil(t, selection)
+	if selection.ReleaseFunc != nil {
+		defer selection.ReleaseFunc()
+	}
+	require.Equal(t, account.ID, selection.Account.ID)
+	require.True(t, decision.StickySessionHit)
+	require.True(t, decision.StickyPreviousHit)
+}
+
 func TestOpenAIGatewayService_SelectAccountWithScheduler_SessionSticky(t *testing.T) {
 	ctx := context.Background()
 	groupID := int64(10)

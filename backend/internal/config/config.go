@@ -1392,6 +1392,7 @@ type CPRSessionRollout struct {
 }
 
 type GatewayConfig struct {
+	CPRAccountLabels   map[string]string   `mapstructure:"cpr_account_labels"`
 	CPRSessionRollouts []CPRSessionRollout `mapstructure:"cpr_session_rollouts"`
 	// DisableEncryptedAgentOwnerBinding permits completed opaque agent history
 	// on another normally eligible native Responses account. Delivery fences,

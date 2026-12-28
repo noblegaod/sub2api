@@ -16,8 +16,8 @@
     <div class="mt-2 flex gap-px overflow-hidden rounded-md text-center text-xs">
       <button v-for="(part,i) in segments" @click="$emit('locate',part.id)" :key="i" class="min-w-0 truncate py-1.5"
         :class="!part.account ? 'bg-gray-100 text-gray-600' : i % 2 ? 'bg-teal-100 text-teal-800' : 'bg-blue-100 text-blue-800'"
-        :style="{ flex: part.n }" :title="part.account || m('unknownRoute')">
-        {{ part.account || '—' }}
+        :style="{ flex: part.n }" :title="part.account ? accountName(part.account,directory)+' · '+part.n+' · '+part.account : m('unknownRoute')">
+        {{ accountName(part.account,directory) }}
       </button>
     </div>
     <p v-if="!folded" class="mt-2 text-xs text-gray-500">{{ m('note') }}</p>
@@ -31,11 +31,12 @@ import { useI18n } from 'vue-i18n'
 import { Line } from 'vue-chartjs'
 import { Chart, CategoryScale, LinearScale, LineElement, PointElement, Tooltip, Filler, type ChartOptions } from 'chart.js'
 import type { SessionPoint } from '@/api/admin/userSessions'
+import { accountName, type SessionDirectory } from './sessionAccounts'
 
 Chart.register(CategoryScale, LinearScale, LineElement, PointElement, Tooltip, Filler)
 const folded=ref(false)
 const emit=defineEmits<{locate:[id:string]}>()
-const props = defineProps<{ points: SessionPoint[] }>()
+const props = defineProps<{ points: SessionPoint[]; directory:SessionDirectory }>()
 const { t } = useI18n()
 const m = (k: string) => t('admin.userSessions.' + k)
 const segments = computed(() => {
@@ -70,7 +71,7 @@ const options: ChartOptions<'line'> = {
   plugins: { legend: { display: false }, tooltip: { callbacks: { afterBody(items) {
     const p = props.points[items[0]?.dataIndex]
     if (!p) return ''
-    return [p.Account, m(p.outcome), p.Compact && m('compact'), p.Switch && m('switch')].filter(Boolean).join(' · ')
+    return [accountName(p.Account,props.directory), m(p.outcome), p.Compact && m('compact'), p.Switch && m('switch')].filter(Boolean).join(' · ')
   } } } },
   scales: {
     x: { grid: { display: false }, ticks: { maxTicksLimit: 6, maxRotation: 0, callback(_, i) {

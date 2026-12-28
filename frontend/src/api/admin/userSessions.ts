@@ -19,6 +19,7 @@ export interface SessionQuery {
 }
 
 export interface SessionRow {
+  changes?: SessionChange[]
   id: string
   user: number
   key: number
@@ -58,7 +59,32 @@ export interface SessionRow {
   dispatches?: { account: number; cpr: boolean; outcome: string; status?: number }[]
 }
 
+export type SessionUser = Pick<SessionRow, 'user' | 'name' | 'group_name'>
+
+export interface SessionChange {
+  id: string
+  at: string
+  from: string
+  to: string
+  from_channel: number
+  to_channel: number
+  kind: 'between' | 'cprRetry' | 'gatewayRetry'
+  status?: number
+}
+
+export interface SessionPath {
+  channel: number
+  cpr: boolean
+  account: string
+  state?: 'missing' | 'waiting' | 'selected' | 'unknownRoute'
+  requests: number
+  latest: string
+}
+
 export interface SessionGroup {
+  change?: SessionChange
+  retry_switches: number
+  paths?: SessionPath[]
   keys: number[] | null
   ips: string[] | null
   billed: number
@@ -96,6 +122,8 @@ export interface SessionPoint {
   Account: string
 }
 export interface SessionPage {
+  changes?: SessionChange[]
+  account_labels?: Record<string, string>
   as_of: string
   partial: boolean
   risk_unavailable: boolean

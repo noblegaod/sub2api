@@ -124,7 +124,7 @@ func (h *AccountMonitorHandler) UserSessions(c *gin.Context) {
 		Model   string `form:"model" binding:"max=128"`
 		View    string `form:"view,default=users" binding:"oneof=users sessions access detail"`
 		Sort    string `form:"sort,default=recent" binding:"oneof=recent requests peak sessions switches errors cost"`
-		Result  string `form:"result" binding:"omitempty,oneof=bad retry unknown blocked cross unmatched queue_timeout compact"`
+		Result  string `form:"result" binding:"omitempty,oneof=bad retry unknown blocked cross changed unmatched queue_timeout compact"`
 		From    int64  `form:"from" binding:"min=0"`
 		To      int64  `form:"to" binding:"min=0"`
 	}

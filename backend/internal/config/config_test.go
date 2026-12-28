@@ -120,11 +120,12 @@ func TestLoadDefaultModelsListReadMaxBytes(t *testing.T) {
 func TestLoadCPRSessionRollout(t *testing.T) {
 	resetViperWithJWTSecret(t)
 	file := filepath.Join(t.TempDir(), "config.yaml")
-	require.NoError(t, os.WriteFile(file, []byte("gateway:\n  cpr_session_rollouts:\n    - {group_id: 5, legacy_account_id: 10, smart_account_id: 20, creation_minutes: 10}\n"), 0o600))
+	require.NoError(t, os.WriteFile(file, []byte("gateway:\n  cpr_account_labels: {acct_example: Alpha}\n  cpr_session_rollouts:\n    - {group_id: 5, legacy_account_id: 10, smart_account_id: 20, creation_minutes: 10}\n"), 0o600))
 	t.Setenv("CONFIG_FILE", file)
 	cfg, err := Load()
 	require.NoError(t, err)
 	require.Equal(t, []CPRSessionRollout{{GroupID: 5, LegacyAccountID: 10, SmartAccountID: 20, CreationMinutes: 10}}, cfg.Gateway.CPRSessionRollouts)
+	require.Equal(t, "Alpha", cfg.Gateway.CPRAccountLabels["acct_example"])
 	cfg.Gateway.CPRSessionRollouts = append(cfg.Gateway.CPRSessionRollouts, cfg.Gateway.CPRSessionRollouts[0])
 	require.ErrorContains(t, cfg.Validate(), "cpr_session_rollouts")
 }

@@ -19,7 +19,7 @@
       <SmartOpsNav v-if="ops"/>
       <p v-if="invalid" role="alert" class="ss-warning">{{m('invalid')}}</p>
       <UserSessionBrowser v-else :range="range" :initial-user="uid" :initial-account="aid" :initial-view="initialView"
-        @profile="showProfile" @detail="showDetail" @access="showAccess" />
+        @profile="showProfile" @detail="showDetail" @access="showAccess" @filter-user="filterUser" />
     </div>
 
     <BaseDialog :show="!!profile" placement="right" width="extra-wide" :title="m('profile')" close-on-click-outside @close="profile=undefined">
@@ -60,11 +60,11 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { getById } from '@/api/admin/users'
 import type { AdminUser } from '@/types'
-import type { SessionRow } from '@/api/admin/userSessions'
+import type { SessionRow, SessionUser } from '@/api/admin/userSessions'
 import { useClipboard } from '@/composables/useClipboard'
 import { useAppStore } from '@/stores/app'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -77,15 +77,19 @@ import UserSessionBrowser from './UserSessionBrowser.vue'
 const {t} = useI18n()
 const m = (k:string) => t('admin.userSessions.'+k)
 const route = useRoute()
+const router = useRouter()
 const app = useAppStore()
 const { copyToClipboard } = useClipboard()
 function validId(v:unknown) {
   const id=Number(v)
   return Number.isSafeInteger(id) && id>0 ? id : 0
 }
-const uid=validId(route.query.user_id)
+const uid=computed(()=>validId(route.query.user_id))
 const aid=validId(route.query.account_id)
-const initialView = uid || aid ? 'sessions' : 'users'
+const initialView = uid.value || aid ? 'sessions' : 'users'
+function filterUser(id:number) {
+  void router.replace({query:{...route.query,user_id:id || undefined}})
+}
 const period=ref('24h')
 const now=ref(Date.now())
 const localDate=(ms:number)=>new Date(ms-new Date(ms).getTimezoneOffset()*60000).toISOString().slice(0,16)
@@ -94,7 +98,7 @@ const end=ref(localDate(now.value))
 const ops=ref(false)
 const auto=ref(false)
 const session=shallowRef<SessionRow>()
-const profile=shallowRef<SessionRow>()
+const profile=shallowRef<SessionUser>()
 const profileView=ref<'sessions'|'access'>('sessions')
 const fullscreen=ref(false)
 const focusID=ref('')
@@ -120,7 +124,7 @@ async function keys(id:number) {
     if(seq===keySeq && profile.value?.user===id) keyUser.value=row
   } catch { if(seq===keySeq) app.showError(m('loadError')) }
 }
-function showProfile(row:SessionRow) {
+function showProfile(row:SessionUser) {
   session.value=undefined
   profileView.value='sessions'
   profile.value=row
@@ -203,6 +207,8 @@ onUnmounted(()=>{clearInterval(timer);keySeq++})
 .session-console button:disabled { @apply cursor-not-allowed opacity-40; }
 .session-console .ss-chip { @apply h-7 rounded-md bg-slate-50 px-2 py-1 text-xs; }
 .session-console button.ss-chip:is(.active,:hover) { @apply ring-1 ring-current; }
+.session-console .ss-user-filter { @apply inline-flex h-9 max-w-full items-center rounded-lg border border-teal-200 bg-teal-50 text-sm text-teal-800 dark:border-teal-800 dark:bg-teal-900/40 dark:text-teal-200; }
+.session-console .ss-user-filter button { @apply h-full rounded-md whitespace-nowrap hover:bg-teal-100 dark:hover:bg-teal-800; }
 .session-console .ss-search { @apply flex-[1_1_230px] justify-start text-gray-400 focus-within:border-teal-500; }
 .session-console .ss-search input { @apply w-full min-w-0 border-none bg-transparent p-0 text-sm font-normal text-gray-800 outline-none ring-0 dark:text-gray-100; }
 .session-console .ss-meta { @apply flex flex-wrap items-center gap-x-5 gap-y-1 bg-teal-50/60 px-4 text-xs text-teal-800 dark:bg-teal-900/20 dark:text-teal-200; }
@@ -217,14 +223,17 @@ onUnmounted(()=>{clearInterval(timer);keySeq++})
 .session-console tr:last-child td { @apply border-0; }
 .session-console td { white-space:nowrap; }
 .session-console .ss-trace { white-space: normal; overflow-wrap:anywhere; }
-.session-console .ss-wrap { @apply max-w-48 whitespace-normal break-all; }
+.session-console .ss-copy-ref { @apply flex max-w-full items-center gap-1 break-all text-left font-mono text-xs text-slate-500 hover:text-teal-700 dark:text-slate-400 dark:hover:text-teal-300; }
+.session-console .ss-wrap { @apply min-w-24 max-w-48 whitespace-normal break-all; }
 .session-console .ss-sort,.session-console .ss-number,.session-console .link { @apply inline-flex items-center gap-1 whitespace-nowrap; }
+.session-console .ss-trace .link { @apply max-w-full whitespace-normal text-left; overflow-wrap:anywhere; }
 .session-console .link,.session-console .ss-number,.session-console .ss-sort.active { @apply font-medium text-teal-700 dark:text-teal-400; }
 .session-console .link:hover { @apply underline underline-offset-4; }
 .session-console .ss-person { @apply flex min-w-0 items-center gap-2 text-left; }
 .session-console .ss-person b,.session-console .ss-person small { @apply block max-w-44 truncate; }
 .session-console button.ss-person:hover b { @apply text-teal-600 underline; }
 .session-console tr.chosen,.session-console tbody tr:hover { @apply bg-teal-50/60 dark:bg-teal-900/20; }
+.session-console tr.ss-changed { @apply bg-amber-50/50 dark:bg-amber-900/10; box-shadow:inset 3px 0 #f59e0b; }
 .session-console .ss-pill { @apply inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-600 dark:bg-slate-700 dark:text-slate-200; }
 .session-console .ss-pill.ok { @apply bg-teal-50 text-teal-700 dark:bg-teal-900/50 dark:text-teal-300; }
 @container (min-width: 651px) and (max-width: 1120px) {
@@ -249,26 +258,40 @@ onUnmounted(()=>{clearInterval(timer);keySeq++})
   .session-console .ss-search { flex-basis:100%; }
   .session-console td,.session-console th { @apply px-2; }
   .session-console .ss-table { max-height:65dvh; }
-  .session-console .ss-users, .session-console .ss-users tbody { display:block; }
-  .session-console .ss-users thead { display:none; }
+  .session-console table,.session-console tbody { display:block; }
+  .session-console thead { display:none; }
+  .session-console :is(.ss-sessions,.ss-turns) tr {
+    @apply grid items-start gap-x-2 gap-y-2 border-t border-slate-100 px-3 py-3 dark:border-dark-700;
+    grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);
+  }
+  .session-console :is(.ss-sessions,.ss-turns) td {
+    @apply min-w-0 max-w-full whitespace-normal border-0 p-0 text-xs;
+    overflow-wrap:anywhere;
+  }
+  .session-console td.ss-wide,.session-console td[colspan] { grid-column:1/-1; }
+  .session-console td.ss-wide button,.session-console td .link,.session-console td small { max-width:100%; }
+  .session-console td .link { @apply whitespace-normal text-left; overflow-wrap:anywhere; }
+  .session-console .ss-table + footer { @apply gap-1 px-2 text-xs; }
+  .session-console .ss-table + footer select.input { @apply max-w-24 pl-1 pr-5; }
   .session-console .ss-users tr {
     @apply grid grid-cols-3 gap-y-2 border-t border-slate-100 px-3 py-3 dark:border-dark-700;
   }
   .session-console .ss-users td {
     @apply min-w-0 whitespace-normal border-0 p-0;
   }
-  .session-console .ss-users td[data-label]::before {
+  .session-console td[data-label]::before {
     content:attr(data-label);
     @apply mb-0.5 block text-xs text-slate-500 dark:text-slate-400;
   }
   .session-console .ss-users td:first-child { grid-column:span 2; }
+  .session-console .ss-users .ss-expanded td { grid-column:1 / -1; }
   .session-console .ss-users td:nth-child(2) { @apply text-right text-xs; }
   .session-console .ss-users td:nth-child(2) button { @apply max-w-full truncate; }
   .session-console .ss-users td:nth-child(9) { @apply col-span-2 text-xs text-slate-500; }
   .session-console .ss-users td:last-child > div { @apply justify-end; }
   .session-console .ss-users td:last-child button { @apply text-xs; }
   .session-console .ss-person b,.session-console .ss-person small { max-width: 37cqw; }
-  .session-console .ss-trace { width:calc(100cqw - 2.5rem); position:sticky; left:.75rem; }
+  .session-console .ss-trace { @apply w-full p-3; }
   .session-console .ss-tabs { align-items:start; }
   .session-console .ss-button svg { flex-shrink:0; }
 }

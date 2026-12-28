@@ -10,6 +10,87 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestSessionPathsRespectActualPairsAndFilters(t *testing.T) {
+	at := time.Now()
+	row := func(channel int64, id string, offset int) SessionRow {
+		return SessionRow{User: 1, Ref: "sample", CPR: true, Account: channel, Channel: "relay", Outcome: "success", At: at.Add(-time.Duration(offset) * time.Minute), Route: &SessionRoute{Account: id, Sent: "sent", Count: 1}}
+	}
+	rows := []SessionRow{row(91, "a", 0), row(96, "a", 1), row(91, "a", 2), row(96, "b", 3), row(96, "c", 4), row(91, "", 5)}
+	rows[4].Route.Sent = "not_sent"
+	rows[5].Route = nil
+	rows[5].Linked = true
+	f := SessionFilter{View: "sessions", Page: 1, Size: 20, accountLabels: map[string]string{"CPR:a": "alpha", "CPR:b": "beta", "CPR:c": "hidden"}}
+	p := sessionPage(rows, f)
+	require.Len(t, p.Items, 1)
+	g := p.Items[0]
+	require.Equal(t, []string{"CPR:a", "CPR:b"}, g.Accounts)
+	require.Len(t, g.Paths, 5)
+	require.Equal(t, SessionPath{Channel: 91, CPR: true, Account: "CPR:a", Requests: 2, Latest: at}, g.Paths[0])
+	require.Equal(t, "CPR:a", g.Paths[1].Account)
+	require.EqualValues(t, 96, g.Paths[1].Channel)
+	require.Equal(t, "selected", g.Paths[3].State)
+	require.Equal(t, "waiting", g.Paths[4].State)
+	require.NotContains(t, p.AccountLabels, "CPR:c")
+	f.Search = "alpha"
+	f.View = "users"
+	p = sessionPage(rows, f)
+	require.Len(t, p.Items[0].Paths, 2)
+	require.Equal(t, 3, p.Items[0].Requests)
+	require.Equal(t, map[string]string{"CPR:a": "alpha"}, p.AccountLabels)
+	f.Account = 96
+	p = sessionPage(rows, f)
+	require.Equal(t, 1, p.Items[0].Requests)
+	require.EqualValues(t, 96, p.Items[0].Paths[0].Channel)
+}
+
+func TestSessionSwitchEvidenceAndPagination(t *testing.T) {
+	at := time.Now()
+	ms := int64(100)
+	previous := SessionRow{ID: "prev", User: 1, Key: 3, Ref: "one", At: at, Account: 91, Outcome: "success", Duration: &ms, CPR: true, Route: &SessionRoute{Account: "a", Sent: "sent", Count: 1}}
+	next := previous
+	next.ID, next.At, next.Account = "next", at.Add(time.Minute), 92
+	next.Dispatches = []SessionDispatch{{Account: 91, CPR: true, Status: 503}, {Account: 92, CPR: true, Status: 200}}
+	next.Route = &SessionRoute{Account: "b", Sent: "sent", Count: 2, Prior: []SessionAttempt{{Index: 1, Account: "a", Status: 429}}}
+	other := previous
+	other.ID, other.Ref = "other", "two"
+	f := SessionFilter{View: "sessions", Result: "changed", Page: 1, Size: 10}
+	p := sessionPage([]SessionRow{next, other, previous}, f)
+	require.Equal(t, 1, p.Total)
+	require.Equal(t, 2, p.Summary.Requests)
+	require.Equal(t, 1, p.Summary.Switches)
+	require.Equal(t, 1, p.Summary.RetrySwitches)
+	require.Equal(t, "next", p.Items[0].Change.ID)
+	f.View, f.Size = "detail", 1
+	p = sessionPage([]SessionRow{next, previous}, f)
+	require.Equal(t, 1, p.Total)
+	require.Len(t, p.Changes, 2)
+	require.Equal(t, "CPR:a", p.Changes[0].From)
+	require.Equal(t, "CPR:b", p.Changes[0].To)
+	require.EqualValues(t, 91, p.Changes[0].FromChannel)
+	require.EqualValues(t, 92, p.Changes[0].ToChannel)
+	require.Equal(t, 503, p.Changes[0].Status)
+	require.Equal(t, "cprRetry", p.Changes[1].Kind)
+	require.Equal(t, 429, p.Changes[1].Status)
+	require.Len(t, p.Rows[0].Changes, 2)
+	require.True(t, p.Points[1].Switch)
+	next.Dispatches[0].Account = 93
+	p = sessionPage([]SessionRow{next, previous}, f)
+	require.Zero(t, p.Changes[0].Status, "a failure on a different channel must not be attributed to the original one")
+	next.Route.Prior[0].Account = "b"
+	next.At = at.Add(time.Millisecond)
+	p = sessionPage([]SessionRow{next, previous}, f)
+	require.Empty(t, p.Changes, "overlapping requests and a same-account retry are not switches")
+	require.Zero(t, p.Total)
+	next.Route.Prior[0].Account = "a"
+	next.Route.Count = 3
+	p = sessionPage([]SessionRow{next, previous}, f)
+	require.Empty(t, p.Changes, "a missing attempt cannot explain a transition")
+	next.Route.Count = 2
+	next.Route.Sent = "ambiguous"
+	p = sessionPage([]SessionRow{next, previous}, f)
+	require.Empty(t, p.Changes)
+}
+
 func TestSessionTurnIsolationAndRetry(t *testing.T) {
 	start := time.Now()
 	a := NewSessionTurn(&APIKey{ID: 1, UserID: 2}, "thread", "demo", "/v1/responses", "", "codex", "ws", start)

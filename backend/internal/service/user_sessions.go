@@ -11,6 +11,7 @@ import (
 )
 
 type SessionRow struct {
+	Changes    []SessionChange   `json:"changes,omitempty"`
 	ID         string            `json:"id"`
 	At         time.Time         `json:"at"`
 	User       int64             `json:"user"`
@@ -45,16 +46,45 @@ type SessionRow struct {
 }
 
 type SessionFilter struct {
+	accountLabels                          map[string]string
 	Start, End                             time.Time
 	User, Group, Account, Key              int64
 	Ref, Search, Model, Result, View, Sort string
 	Page, Size                             int
 }
+
+// SessionPath is one observed channel and final account, not a combination of
+// two independently deduplicated lists. Empty accounts remain unverified.
+type SessionPath struct {
+	Channel  int64     `json:"channel"`
+	CPR      bool      `json:"cpr"`
+	Account  string    `json:"account"`
+	State    string    `json:"state,omitempty"`
+	Requests int       `json:"requests"`
+	Latest   time.Time `json:"latest"`
+}
+
+// A retry describes attempts within one request, not two successful turns.
+type SessionChange struct {
+	ID          string    `json:"id"`
+	At          time.Time `json:"at"`
+	From        string    `json:"from"`
+	To          string    `json:"to"`
+	FromChannel int64     `json:"from_channel"`
+	ToChannel   int64     `json:"to_channel"`
+	Kind        string    `json:"kind"`
+	Status      int       `json:"status,omitempty"`
+}
+
 type SessionGroup struct {
-	Keys     []int64  `json:"keys"`
-	IPs      []string `json:"ips"`
-	Billed   int      `json:"billed"`
-	Timeouts int      `json:"timeouts"`
+	RetrySwitches int            `json:"retry_switches"`
+	Change        *SessionChange `json:"change,omitempty"`
+
+	Paths    []SessionPath `json:"paths,omitempty"`
+	Keys     []int64       `json:"keys"`
+	IPs      []string      `json:"ips"`
+	Billed   int           `json:"billed"`
+	Timeouts int           `json:"timeouts"`
 
 	Unmatched    int        `json:"unmatched"`
 	Latest       SessionRow `json:"latest"`
@@ -78,20 +108,22 @@ type SessionGroup struct {
 	Models       []string   `json:"models"`
 }
 type SessionPage struct {
-	AsOf            time.Time        `json:"as_of"`
-	Partial         bool             `json:"partial"`
-	RiskUnavailable bool             `json:"risk_unavailable"`
-	Dropped         uint64           `json:"dropped"`
-	Summary         SessionGroup     `json:"summary"`
-	Users           int              `json:"users"`
-	Cross           int              `json:"cross"`
-	Blocked         int              `json:"blocked"`
-	Total           int              `json:"total"`
-	Groups          map[int64]string `json:"groups"`
-	Channels        map[int64]string `json:"channels"`
-	Items           []SessionGroup   `json:"items"`
-	Rows            []SessionRow     `json:"rows"`
-	Points          []SessionPoint   `json:"points"`
+	Changes         []SessionChange   `json:"changes,omitempty"`
+	AccountLabels   map[string]string `json:"account_labels,omitempty"`
+	AsOf            time.Time         `json:"as_of"`
+	Partial         bool              `json:"partial"`
+	RiskUnavailable bool              `json:"risk_unavailable"`
+	Dropped         uint64            `json:"dropped"`
+	Summary         SessionGroup      `json:"summary"`
+	Users           int               `json:"users"`
+	Cross           int               `json:"cross"`
+	Blocked         int               `json:"blocked"`
+	Total           int               `json:"total"`
+	Groups          map[int64]string  `json:"groups"`
+	Channels        map[int64]string  `json:"channels"`
+	Items           []SessionGroup    `json:"items"`
+	Rows            []SessionRow      `json:"rows"`
+	Points          []SessionPoint    `json:"points"`
 }
 type SessionPoint struct {
 	ID      string `json:"id"`
@@ -142,6 +174,10 @@ func (r SessionRow) matches(f SessionFilter) bool {
 			if r.Key == 0 || q != "key:"+strconv.FormatInt(r.Key, 10) {
 				return false
 			}
+		case strings.HasPrefix(q, "cpr #"):
+			if !r.CPR || q != "cpr #"+strconv.FormatInt(r.Account, 10) {
+				return false
+			}
 		case strings.HasPrefix(q, "ip:"):
 			if r.IP == "" || !strings.EqualFold(r.IP, q[3:]) {
 				return false
@@ -152,8 +188,11 @@ func (r SessionRow) matches(f SessionFilter) bool {
 				if err != nil || v.Unmap() != addr.Unmap() {
 					return false
 				}
-			} else if !strings.Contains(strings.ToLower(r.Name+" "+r.IP+" "+r.Ref+" "+r.Model+" "+r.ID), q) {
-				return false
+			} else {
+				ref := r.actual()
+				if !strings.Contains(strings.ToLower(r.Name+" "+r.IP+" "+r.Ref+" "+r.Model+" "+r.ID+" "+r.Channel+" "+ref+" "+f.accountLabels[ref]), q) {
+					return false
+				}
 			}
 		}
 	}
@@ -183,7 +222,96 @@ func addUnique[T comparable](values []T, value T) []T {
 	}
 	return append(values, value)
 }
-func (g *SessionGroup) add(r SessionRow) {
+func (r SessionRow) changesFrom(last SessionRow) []SessionChange {
+	var changes []SessionChange
+	a, b := last.actual(), r.actual()
+	if b == "" {
+		return nil
+	}
+	// Successful, consecutive, non-overlapping turns only. A channel change
+	// without a different confirmed account does not establish a switch.
+	if a != "" && a != b && r.Outcome == "success" && last.Outcome == "success" &&
+		last.Duration != nil && !last.At.Add(time.Duration(*last.Duration)*time.Millisecond).After(r.At) {
+		change := SessionChange{ID: r.ID, At: r.At, From: a, To: b, FromChannel: last.Account, ToChannel: r.Account, Kind: "between"}
+		// A failed CPR dispatch proves a channel error, not which provider
+		// account was used by that failed attempt.
+		if n := len(r.Dispatches); n >= 2 && last.Account != r.Account {
+			before, final := r.Dispatches[n-2], r.Dispatches[n-1]
+			if before.CPR && before.Account == last.Account && final.Account == r.Account && before.Status >= 400 {
+				change.Status = before.Status
+			}
+		}
+		changes = append(changes, change)
+	}
+	if r.CPR && r.Route.Count > 1 && len(r.Route.Prior) == r.Route.Count-1 {
+		// CPR may return incomplete or duplicate attempt events. Never pair
+		// an HTTP status with an account unless the sequence is unambiguous.
+		for i, attempt := range r.Route.Prior {
+			if attempt.Index != i+1 || attempt.Account == "" {
+				return changes
+			}
+		}
+		for i, attempt := range r.Route.Prior {
+			next := r.Route.Account
+			if i+1 < len(r.Route.Prior) {
+				next = r.Route.Prior[i+1].Account
+			}
+			if attempt.Account != next {
+				changes = append(changes, SessionChange{ID: r.ID, At: r.At, From: "CPR:" + attempt.Account, To: "CPR:" + next, FromChannel: r.Account, ToChannel: r.Account, Kind: "cprRetry", Status: attempt.Status})
+			}
+		}
+	}
+	// Gateway dispatches identify direct upstreams. CPR dispatch IDs identify
+	// channels only, so a CPR retry requires the provider evidence above.
+	for i := 1; i < len(r.Dispatches); i++ {
+		prev, next := r.Dispatches[i-1], r.Dispatches[i]
+		if !prev.CPR && !next.CPR && prev.Account > 0 && next.Account > 0 && prev.Account != next.Account {
+			changes = append(changes, SessionChange{ID: r.ID, At: r.At, From: fmt.Sprintf("#%d", prev.Account), To: fmt.Sprintf("#%d", next.Account), FromChannel: prev.Account, ToChannel: next.Account, Kind: "gatewayRetry", Status: prev.Status})
+		}
+	}
+	return changes
+}
+
+func (g *SessionGroup) addPath(r SessionRow, account string) {
+	if r.Account <= 0 && account == "" {
+		return
+	}
+	state := ""
+	if account == "" {
+		switch {
+		case !r.CPR:
+			state = "unknownRoute"
+		case r.Route != nil && r.Route.Sent == "sent":
+			state = "unknownRoute"
+		case r.Route != nil:
+			state = "selected"
+		case r.Linked:
+			state = "waiting"
+		default:
+			state = "missing"
+		}
+	}
+	for i := range g.Paths {
+		p := &g.Paths[i]
+		if p.Channel == r.Account && p.Account == account && p.CPR == r.CPR && p.State == state {
+			p.Requests++
+			return
+		}
+	}
+	g.Paths = append(g.Paths, SessionPath{Channel: r.Account, CPR: r.CPR, Account: account, State: state, Requests: 1, Latest: r.At})
+}
+
+func (g *SessionGroup) add(r SessionRow, paths bool) {
+	for i := range r.Changes {
+		if r.Changes[i].Kind == "between" {
+			g.Switches++
+		} else {
+			g.RetrySwitches++
+		}
+		if g.Change == nil && paths {
+			g.Change = &r.Changes[i]
+		}
+	}
 	if g.Requests == 0 {
 		g.Latest = r
 	}
@@ -229,7 +357,11 @@ func (g *SessionGroup) add(r SessionRow) {
 	if r.Input > g.Peak {
 		g.Peak = r.Input
 	}
-	if a := r.actual(); a != "" {
+	a := r.actual()
+	if paths {
+		g.addPath(r, a)
+	}
+	if a != "" {
 		g.Accounts = addUnique(g.Accounts, a)
 	}
 	if r.Account > 0 {
@@ -273,6 +405,14 @@ func (s *AccountMonitorService) UserSessions(ctx context.Context, f SessionFilte
 			}
 		}
 	}
+	if s.settings != nil && s.settings.cfg != nil {
+		f.accountLabels = make(map[string]string)
+		for id, name := range s.settings.cfg.Gateway.CPRAccountLabels {
+			if name = strings.TrimSpace(name); name != "" {
+				f.accountLabels["CPR:"+id] = name
+			}
+		}
+	}
 	p := sessionPage(rows, f)
 	p.Partial = partial
 	p.RiskUnavailable = riskUnavailable
@@ -312,7 +452,36 @@ func sessionPage(rows []SessionRow, f SessionFilter) *SessionPage {
 		}
 		rows = only
 	}
-	for _, r := range rows {
+	// The repository returns newest first. Detect transitions before paging;
+	// a hidden intervening turn breaks the evidence for consecutive routing.
+	prev := map[identity]SessionRow{}
+	changes := map[int][]SessionChange{}
+	changed := map[identity]bool{}
+	for i := len(rows) - 1; i >= 0; i-- {
+		r := rows[i]
+		if r.Ref == "" {
+			continue
+		}
+		id := identity{r.User, r.Ref}
+		if f.View != "detail" && !r.matches(f) {
+			delete(prev, id)
+			continue
+		}
+		events := r.changesFrom(prev[id])
+		if len(events) > 0 {
+			changes[i] = events
+			changed[id] = true
+		}
+		if f.View == "detail" {
+			p.Points = append(p.Points, SessionPoint{ID: r.ID, Outcome: r.Outcome, At: r.At, Input: r.Input, Cache: r.Cache, Billed: r.Billed, Compact: r.Compact, Switch: len(events) > 0, Account: r.actual()})
+		}
+		prev[id] = r
+	}
+	for i, r := range rows {
+		r.Changes = changes[i]
+		if f.View == "detail" {
+			p.Changes = append(p.Changes, r.Changes...)
+		}
 		if r.Group > 0 {
 			p.Groups[r.Group] = r.GroupName
 		}
@@ -322,6 +491,13 @@ func sessionPage(rows []SessionRow, f SessionFilter) *SessionPage {
 		// In the detail dialog, outcome filters affect only the timeline.
 		// Keep chart positions and session totals stable across filter changes.
 		matches := r.matches(f)
+		if f.Result == "changed" {
+			if f.View == "sessions" {
+				matches = matches && changed[identity{r.User, r.Ref}]
+			} else {
+				matches = matches && len(r.Changes) > 0
+			}
+		}
 		if !matches && f.View != "detail" {
 			continue
 		}
@@ -340,8 +516,8 @@ func sessionPage(rows []SessionRow, f SessionFilter) *SessionPage {
 			u = &SessionGroup{}
 			users[r.User] = u
 		}
-		u.add(r)
-		p.Summary.add(r)
+		u.add(r, f.View == "users")
+		p.Summary.add(r, false)
 		if r.Ref == "" {
 			continue
 		}
@@ -352,37 +528,10 @@ func sessionPage(rows []SessionRow, f SessionFilter) *SessionPage {
 			sessions[id] = g
 			u.Sessions++
 		}
-		g.add(r)
+		g.add(r, f.View == "sessions")
 	}
 	p.Users = len(users)
 	p.Summary.Sessions = len(sessions)
-	// Only consecutive successful, non-overlapping requests with known final accounts prove a switch.
-	prev := map[identity]SessionRow{}
-	for i := len(rows) - 1; i >= 0; i-- {
-		r := rows[i]
-		if r.Ref == "" {
-			continue
-		}
-		id := identity{r.User, r.Ref}
-		if f.View != "detail" && !r.matches(f) {
-			// A hidden intervening request breaks the evidence for consecutive routing.
-			delete(prev, id)
-			continue
-		}
-		last, ok := prev[id]
-		a, b := last.actual(), r.actual()
-		switched := ok && a != "" && b != "" && a != b && r.Outcome == "success" && last.Outcome == "success" &&
-			last.Duration != nil && !last.At.Add(time.Duration(*last.Duration)*time.Millisecond).After(r.At)
-		if switched {
-			sessions[id].Switches++
-			users[r.User].Switches++
-			p.Summary.Switches++
-		}
-		if f.View == "detail" {
-			p.Points = append(p.Points, SessionPoint{ID: r.ID, Outcome: r.Outcome, At: r.At, Input: r.Input, Cache: r.Cache, Billed: r.Billed, Compact: r.Compact, Switch: switched, Account: b})
-		}
-		prev[id] = r
-	}
 	for _, g := range sessions {
 		if len(g.Accounts) > 1 {
 			p.Cross++
@@ -421,8 +570,8 @@ func sessionPage(rows []SessionRow, f SessionFilter) *SessionPage {
 					return x.Peak > y.Peak
 				}
 			case "switches":
-				if x.Switches != y.Switches {
-					return x.Switches > y.Switches
+				if x.Switches+x.RetrySwitches != y.Switches+y.RetrySwitches {
+					return x.Switches+x.RetrySwitches > y.Switches+y.RetrySwitches
 				}
 			}
 			if !x.Latest.At.Equal(y.Latest.At) {
@@ -432,6 +581,42 @@ func sessionPage(rows []SessionRow, f SessionFilter) *SessionPage {
 		})
 		p.Total = len(p.Items)
 		p.Items = p.Items[min(from, p.Total):min(from+f.Size, p.Total)]
+	}
+	// Only disclose labels referenced by the current administrator's result.
+	p.AccountLabels = make(map[string]string)
+	addLabel := func(ref string) {
+		if label := f.accountLabels[ref]; label != "" {
+			p.AccountLabels[ref] = label
+		}
+	}
+	addChange := func(change SessionChange) {
+		addLabel(change.From)
+		addLabel(change.To)
+	}
+	for _, item := range p.Items {
+		if item.Change != nil {
+			addChange(*item.Change)
+		}
+		for _, ref := range item.Accounts {
+			addLabel(ref)
+		}
+	}
+	for _, r := range p.Rows {
+		for _, change := range r.Changes {
+			addChange(change)
+		}
+		addLabel(r.actual())
+		if r.CPR && r.Route != nil {
+			for _, attempt := range r.Route.Prior {
+				addLabel("CPR:" + attempt.Account)
+			}
+		}
+	}
+	for _, pt := range p.Points {
+		addLabel(pt.Account)
+	}
+	for _, change := range p.Changes {
+		addChange(change)
 	}
 	return p
 }

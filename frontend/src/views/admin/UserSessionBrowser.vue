@@ -20,7 +20,9 @@
         <button v-for="v in bucket.values" :key="v" class="ss-chip" @click="bucket.go(v)">{{bucket.prefix}}{{v}}</button>
       </div>
     </div>
-    <UserSessionTrend v-if="session && data?.points.length" :points="data.points" @locate="locate"/>
+    <UserSessionChanges v-if="session && data?.changes?.length" :changes="data.changes" :directory="data" timeline @locate="locate"/>
+    <p v-else-if="session && (stats?.accounts?.length || 0)>1" class="ss-warning">{{m('crossHint')}} {{m('uncertain')}}</p>
+    <UserSessionTrend v-if="session && data?.points.length" :points="data.points" :directory="data" @locate="locate"/>
     <section class="ss-surface" :aria-busy="busy">
       <div class="ss-tabs">
         <h3 v-if="session" class="font-semibold">{{m('timeline')}}</h3>
@@ -34,10 +36,18 @@
       </div>
       <div class="session-tools px-4 py-3">
         <template v-if="!session">
-          <button v-if="uid && !scopedUser" class="ss-chip active" @click="uid=0">#{{uid}} ×</button>
+          <div v-if="uid && !scopedUser" class="ss-user-filter">
+            <button class="flex min-w-0 items-center gap-1.5 px-2.5" :title="m('profile')+' · '+userLabel+' #'+uid"
+              @click="$emit('profile',selectedUser || {user:uid,name:userLabel,group_name:''})">
+              <Icon name="user" size="sm" class="shrink-0"/>
+              <span class="max-w-40 truncate font-semibold">{{userLabel}}</span>
+              <span class="opacity-80">· #{{uid}}</span>
+            </button>
+            <button class="shrink-0 border-l border-teal-200 px-2 dark:border-teal-800" :aria-label="m('clearUser')" :title="m('clearUser')" @click="uid=0"><Icon name="x" size="sm"/></button>
+          </div>
           <button v-if="exactIP" class="ss-chip active" @click="exactIP=''">{{exactIP}} ×</button>
           <label class="ss-search"><Icon name="search" size="sm"/>
-            <input v-model="search" @input="exactIP=''" type="search" maxlength="128" :placeholder="m('find')" :aria-label="m('find')"/>
+            <input v-model="search" @input="exactIP=''" @keydown.enter="pinUser" type="search" maxlength="128" :placeholder="m('find')" :aria-label="m('find')"/>
           </label>
           <button class="ss-button" :aria-expanded="more" :class="{active:more || group || account || model || keyId}" @click="more=!more">
             <Icon name="filter" size="sm"/>{{m('filters')}}<span v-if="filterCount">({{filterCount}})</span>
@@ -48,8 +58,15 @@
           <option v-for="k in results" :key="k" :value="k">{{m(k==='blocked'?'onlyBlocked':k)}}</option>
         </select>
         <select v-if="view==='users'||view==='sessions'" v-model="sort" class="input" :aria-label="m('recent')">
-          <option v-for="k in ['recent','requests','errors','peak','cost','switches',...(view==='users'?['sessions']:[])]" :key="k" :value="k">{{m(k==='sessions'?'ns':k)}} ↓</option>
+          <option v-for="k in ['recent','requests','errors','peak','cost','switches',...(view==='users'?['sessions']:[])]" :key="k" :value="k">{{m(k==='sessions'?'ns':k==='switches'?'changeLog':k)}} ↓</option>
         </select>
+        <button v-if="(view==='sessions'||session) && (stats?.switches || stats?.retry_switches || result==='changed')" class="ss-chip amber"
+          :class="{active:result==='changed'}" :aria-pressed="result==='changed'" :title="m('changed')" @click="result=result==='changed'?'':'changed'">
+          <Icon name="swap" size="xs"/>
+          <span v-if="stats?.switches">{{m('between')}} {{stats.switches}}</span>
+          <span v-if="stats?.retry_switches">{{m('retryChange')}} {{stats.retry_switches}}</span>
+          <span v-if="!stats?.switches && !stats?.retry_switches">{{m('changed')}}</span>
+        </button>
         <button v-for="chip in shortcuts" :key="chip.key" class="ss-chip" :class="[chip.tone,{active:result===chip.key}]"
           :aria-pressed="result===chip.key" @click="result=result===chip.key?'':chip.key">{{m(chip.label)}} {{chip.count}}</button>
         <button v-if="!session || result" class="link" @click="reset">{{m('reset')}}</button>
@@ -70,7 +87,7 @@
         <button v-if="stats.unidentified && !session" class="link" :title="m('unknownHint')" @click="jump('access','unknown')">{{m('missingLabel')}} {{stats.unidentified}}</button>
         <span v-if="stats.cpr" :title="m('coverageHint')">CPR · {{stats.matched}} / {{stats.cpr}}</span>
         <span v-if="stats.billed" :title="m('costHint')">{{m('cost')}} {{ money(stats.cost) }}</span>
-        <span v-if="session">{{m('switches')}} {{stats.switches}} · {{m('compact')}} {{stats.compact}}</span>
+        <span v-if="session">{{m('between')}} {{stats.switches}} · {{m('retryChange')}} {{stats.retry_switches}} · {{m('compact')}} {{stats.compact}}</span>
         <span v-if="view==='access' && !uid">{{m('blocked')}} {{data.blocked}}</span>
         <span v-if="session && result">{{m('sessionScope')}}</span>
         <span v-if="busy">{{m('loading')}}</span>
@@ -89,7 +106,8 @@
             </th>
           </tr></thead>
           <tbody>
-            <tr v-for="g in data.items" :key="g.latest.user">
+            <template v-for="g in data.items" :key="g.latest.user">
+            <tr :class="{chosen:expandedUsers.has(g.latest.user),'ss-changed':g.change}">
               <td><button class="ss-person" @click="$emit('profile',g.latest)">
                 <span class="ss-avatar">{{g.latest.name.slice(0,1)}}</span>
                 <span class="min-w-0"><b>{{g.latest.name}}</b><small>#{{g.latest.user}} · {{g.latest.group_name||'—'}}</small></span>
@@ -101,9 +119,12 @@
                 <small v-if="g.retries">{{m('retryCount')}} {{g.retries}}</small></td>
               <td :data-label="m('errorCount')"><button v-if="g.errors" class="ss-chip red" @click="userErrors(g.latest.user)">{{g.errors}} {{m('errorCount')}}</button><span v-else class="ss-muted">—</span>
                 <small v-if="g.timeouts">{{m('queue_timeout')}} ×{{g.timeouts}}</small></td>
-              <td :data-label="m('account')" :title="g.accounts?.join(' · ') || m('actualHint')">
-                <b>{{g.accounts?.length||'—'}}</b>
-                <small v-if="g.switches" class="ss-amber">{{m('switches')}} {{g.switches}}</small>
+              <td :data-label="m('account')">
+                <button v-if="g.paths?.length" class="link font-semibold" :title="m('path')" :aria-expanded="expandedUsers.has(g.latest.user)" @click="toggleUser(g.latest.user)">
+                  {{g.accounts?.length || '—'}} <Icon :name="expandedUsers.has(g.latest.user)?'chevronUp':'chevronDown'" size="xs"/>
+                </button>
+                <span v-else>—</span>
+                <small v-if="g.change"><button class="ss-chip amber" @click="uid=g.latest.user;jump('sessions','changed')"><Icon name="swap" size="xs"/>{{m('changeLog')}}</button></small>
                 <small v-else-if="g.unmatched">{{m('missing')}} {{g.unmatched}}</small>
               </td>
               <td :data-label="m('cache')"><span class="font-medium">{{percent(g.cache,g.input)}}</span>
@@ -114,10 +135,14 @@
                 <button class="link" :title="m('access')" :aria-label="m('access')" @click="$emit('access',g.latest)"><Icon name="clock" size="md"/></button>
               </div></td>
             </tr>
+            <tr v-if="expandedUsers.has(g.latest.user)" class="chosen ss-expanded">
+              <td :colspan="columns.length"><UserSessionPaths :group="g" :directory="data" @collapse="toggleUser(g.latest.user)"/></td>
+            </tr>
+            </template>
           </tbody>
         </table>
-        <UserSessionList v-else-if="view==='sessions'" :items="data.items" :nested="!!uid" @detail="$emit('detail',$event)" @profile="$emit('profile',$event)"/>
-        <UserSessionRequests v-else :key="view+page" :rows="data.rows" :access="view==='access'" :focus="focus" :scoped-user="!!scopedUser"
+        <UserSessionList v-else-if="view==='sessions'" :key="page" :items="data.items" :directory="data" :nested="!!uid" @detail="(row,focus)=>$emit('detail',row,focus)" @profile="$emit('profile',$event)"/>
+        <UserSessionRequests v-else :key="view+page" :rows="data.rows" :directory="data" :access="view==='access'" :focus="focus" :scoped-user="!!scopedUser"
           @detail="$emit('detail',$event,true)" @profile="$emit('profile',$event)" @ip="byIP" @key="byKey"/>
       </div>
       <footer v-if="data" class="session-tools border-t border-slate-100 px-4 py-2 text-sm dark:border-dark-700">
@@ -132,13 +157,16 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch, onUnmounted, onMounted, nextTick } from 'vue'
+import { computed, reactive, ref, shallowRef, watch, onUnmounted, onMounted, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
-import { getUserSessions, type SessionView, type SessionRow, type SessionPage } from '@/api/admin/userSessions'
+import { getUserSessions, type SessionView, type SessionRow, type SessionPage, type SessionUser } from '@/api/admin/userSessions'
+import { getById } from '@/api/admin/users'
 import UserSessionList from './UserSessionList.vue'
+import UserSessionPaths from './UserSessionPaths.vue'
 import UserSessionRequests from './UserSessionRequests.vue'
 import UserSessionTrend from './UserSessionTrend.vue'
+import UserSessionChanges from './UserSessionChanges.vue'
 
 const props=defineProps<{
   range:{from:number;to:number}
@@ -149,11 +177,17 @@ const props=defineProps<{
   focusId?:string
   scopedUser?:boolean
 }>()
-defineEmits<{profile:[row:SessionRow];access:[row:SessionRow];detail:[row:SessionRow, focus?:boolean]}>()
+const emit=defineEmits<{profile:[row:SessionUser];access:[row:SessionRow];detail:[row:SessionRow, focus?:boolean];filterUser:[id:number]}>()
 const {t}=useI18n()
 const m=(k:string)=>t('admin.userSessions.'+k)
 const view=ref(props.initialView)
 const uid=ref(props.initialUser || 0)
+const selectedUser=shallowRef<SessionUser>()
+const userLabel=computed(()=>selectedUser.value?.name && selectedUser.value.name!=='#'+uid.value ? selectedUser.value.name : m('user'))
+watch(uid,id=>{
+  selectedUser.value=undefined
+  emit('filterUser',id)
+})
 const page=ref(1)
 const size=ref(20)
 const result=ref('')
@@ -179,6 +213,7 @@ const date=(v:string|number)=>new Date(v).toLocaleString([],{month:'2-digit',day
 const percent=(v:number,total:number)=>total?(100*v/total).toFixed(1)+'%':'—'
 const money=(v:number)=>'$'+v.toFixed(v>0&&v<0.01?5:2)
 const results=computed(()=>['bad','queue_timeout','retry','compact','unmatched',
+  ...(view.value==='sessions'||view.value==='detail'?['changed']:[]),
   ...(view.value==='access'?['unknown',...(!uid.value?['blocked']:[])]:[]),
   ...(view.value==='sessions'?['cross']:[])])
 const columns=[
@@ -227,7 +262,7 @@ function jump(next:SessionView, filter=''){
   page.value=1
 }
 function changeView(next:SessionView){
-  if(next!==view.value) jump(next,['cross','unknown','blocked'].includes(result.value)?'':result.value)
+  if(next!==view.value) jump(next,['cross','changed','unknown','blocked'].includes(result.value)?'':result.value)
 }
 function reset(){
   search.value='';exactIP.value='';model.value='';group.value=0;account.value=0;keyId.value=''
@@ -236,6 +271,15 @@ function reset(){
   jump(view.value)
 }
 function userErrors(id:number){uid.value=id;jump('access','bad')}
+function pinUser(){
+  const query=search.value.trim()
+  if(props.scopedUser || !/^#[1-9]\d*$/.test(query)) return
+  const id=Number(query.slice(1))
+  if(!Number.isSafeInteger(id)) return
+  uid.value=id
+  search.value=''
+  if(result.value==='blocked') result.value=''
+}
 function byIP(ip:string){
   if(props.session) return
   search.value=''
@@ -267,6 +311,11 @@ function locate(id:string) {
     void nextTick(()=>{focus.value=id})
   }
 }
+const expandedUsers=reactive(new Set<number>())
+function toggleUser(id:number) {
+  if(expandedUsers.has(id)) expandedUsers.delete(id)
+  else expandedUsers.add(id)
+}
 let pendingFocus=''
 async function load(){
   clearTimeout(debounce)
@@ -285,6 +334,17 @@ async function load(){
     },request.signal)
     if(request.signal.aborted)return
     data.value=snapshot
+    if(uid.value && !props.scopedUser && !props.session){
+      const row=snapshot.summary.latest
+      if(row.user===uid.value) selectedUser.value=row
+      else if(!selectedUser.value) {
+        // A direct link may open a time range with no requests at all.
+        const id=uid.value
+        getById(id).then(user=>{
+          if(!request.signal.aborted && uid.value===id) selectedUser.value={user:id,name:user.username||user.email,group_name:''}
+        }).catch(()=>{if(!request.signal.aborted) selectedUser.value={user:id,name:m('user'),group_name:''}})
+      }
+    }
     if(page.value>pages.value){page.value=pages.value;return}
     if(initialFocus){
       const id=initialFocus
@@ -298,6 +358,7 @@ async function load(){
   }
 }
 watch([view,uid,search,exactIP,group,account,keyId,model,result,sort,size],(_,prev)=>{
+  expandedUsers.clear()
   if(!pendingFocus) {page.value=1;focus.value='';focusMiss.value=false}
   if(prev[0]!==view.value) data.value=undefined
   if(scroller.value) scroller.value.scrollTop=0

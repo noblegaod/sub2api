@@ -728,6 +728,12 @@ const routes: RouteRecordRaw[] = [
   { path: '/admin/pelican-tests', name: 'AdminPelicanTests', component: () => import('@/views/admin/PelicanTestsView.vue'), meta: { requiresAuth: true, requiresAdmin: true, title: 'Pelican Showcase', titleKey: 'pelicanTests.title', descriptionKey: 'pelicanTests.description' } },
   { path: '/admin/token-guard-v2', name: 'AdminTokenGuardV2', component: () => import('@/views/admin/ops/TokenGuardV2View.vue'), meta: { requiresAuth: true, requiresAdmin: true, title: 'Credential Operations', titleKey: 'tokenGuardV2.title', descriptionKey: 'tokenGuardV2.description' } },
   {
+    path: '/admin/user-sessions',
+    name: 'AdminUserSessions',
+    component: () => import('@/views/admin/UserSessionsView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'User Sessions', titleKey: 'admin.userSessions.title', descriptionKey: 'admin.userSessions.description' }
+  },
+  {
     path: '/admin/account-monitor',
     name: 'AdminAccountMonitor',
     component: () => import('@/views/admin/AccountMonitorView.vue'),

@@ -55,7 +55,14 @@ func (m *Monitor503) Observe(code, message string, recovered bool) {
 	}
 }
 
+// MonitorActivity is metered traffic, not admission counters or enforced limits.
+type MonitorActivity struct {
+	Sessions *int `json:"sessions"`
+	RPM      int  `json:"rpm"`
+}
+
 type MonitorAccount struct {
+	Activity    *MonitorActivity                `json:"activity,omitempty"`
 	CPRQuota    string                          `json:"cpr_quota,omitempty"`
 	QuotaAt     *time.Time                      `json:"quota_at,omitempty"`
 	Reset5h     *time.Time                      `json:"reset_5h,omitempty"`
@@ -88,6 +95,7 @@ type MonitorSnapshot struct {
 }
 
 type AccountMonitorRepository interface {
+	SessionMonitorRepository
 	MonitorOpsRepository
 	ReadMonitorStats(context.Context, []int64, map[int64]*MonitorAccount, time.Time) ([]Monitor503, error)
 }

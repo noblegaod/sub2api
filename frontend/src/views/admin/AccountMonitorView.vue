@@ -3,7 +3,7 @@
     <div class="min-w-0 space-y-3 text-gray-800 dark:text-gray-100">
       <SmartOpsPageHeader :title="m('title')" :description="m('description')">
         <template #actions>
-          <button class="btn btn-secondary" @click="editor = {}">{{ m('settings') }}</button>
+          <button class="btn btn-secondary" @click="dialogs?.edit()">{{ m('settings') }}</button>
           <button class="btn btn-secondary" :disabled="busy" @click="refresh(true)">{{ m('refresh') }}</button>
           <button class="btn" :class="automatic ? 'btn-primary' : 'btn-secondary'" :aria-pressed="automatic" @click="automatic = !automatic">{{ m('auto') }}</button>
         </template>
@@ -17,11 +17,17 @@
           <strong class="metric">{{ available.length }} / {{ filtered.length }}</strong>
           <div class="muted">{{ m('paid') }} {{ paid.length }} · Plus {{ plus }} · Pro {{ pro }}</div>
         </div>
-        <button class="card p-4 text-left hover:ring-1 hover:ring-primary-500" :title="m('rateHelp')" @click="sortKey = 'rate'; desc = true">
-          <span class="muted">{{ m('rate') }} · {{ m('history') }} ↓</span>
-          <strong class="metric" :class="overall.bad ? 'text-rose-600' : ''">{{ overall.label }}</strong>
-          <span class="muted">{{ m('degraded') }} {{ overall.bad }}/{{ overall.valid }} · {{ m('excluded') }} {{ overall.excluded }}</span>
-        </button>
+        <div class="card flex flex-wrap items-start gap-2 p-4">
+          <button v-for="stat in rates" :key="stat.key" class="flex-1 rounded text-left hover:text-primary-600"
+            :title="m(stat.key === 'probeRate' ? 'probeHint' : 'rateHelp')" @click="sortKey = stat.key; desc = true">
+            <span class="muted">{{ m(stat.key) }} ↓</span>
+            <strong class="metric" :class="stat.bad ? 'text-rose-600' : ''">{{ stat.label }}</strong>
+            <span class="muted flex flex-wrap gap-x-2 tabular-nums">
+              <span>{{ stat.bad }}/{{ stat.valid }}</span>
+              <span v-if="stat.excluded" class="whitespace-nowrap">{{ m('excluded') }} {{ stat.excluded }}</span>
+            </span>
+          </button>
+        </div>
         <div class="card p-4" :title="m('capacityHelp')">
           <select v-model="allCapacity" class="bg-transparent text-xs" :aria-label="m('load')">
             <option :value="false">{{ m('capacity') }}</option>
@@ -52,7 +58,7 @@
           <select v-model="plan" class="input w-auto" :aria-label="m('plans')">
             <option value="">{{ m('plans') }}</option>
             <option value=":paid">{{ m('paid') }}</option>
-            <option v-for="p in plans" :key="p" :value="p">{{ p }}</option>
+            <option v-for="p in plans" :key="p" :value="p">{{ planLabel(p) }}</option>
           </select>
           <select v-model="status" class="input w-auto" :aria-label="m('statuses')">
             <option value="">{{ m('statuses') }}</option>
@@ -60,7 +66,7 @@
           </select>
           <select v-model="grade" class="input w-auto" :aria-label="m('results')">
             <option value="">{{ m('results') }}</option>
-            <option v-for="s in ['normal','degraded','anyBad','pending','limited','error','unknown','untested','noRule']" :key="s" :value="s">{{ m(s) }}</option>
+            <option v-for="s in ['normal','degraded','anyBad','probeBad','pending','limited','error','unknown','untested','noRule']" :key="s" :value="s">{{ m(s) }}</option>
           </select>
           <select v-model="sortKey" :aria-label="m('sort')" class="input w-auto">
             <option v-for="key in sortKeys" :key="key" :value="key">{{ key === 'id' ? 'ID' : key === 'used_5h' ? '5h · ' + m('used') : key === 'used_7d' ? '7d · ' + m('used') : key.startsWith('ttft') ? m('ttft') + ' · ' + key.slice(4) : m(key) }}</option>
@@ -81,7 +87,10 @@
               <th>{{ m('account') }}</th>
               <th>{{ m('load') }}</th>
               <th>{{ m('used') }}</th>
-              <th :title="m('stateTip')">{{ m('history') }} · <button class="link" :title="m('rateHelp')" @click="desc = sortKey !== 'rate' || !desc; sortKey = 'rate'">{{ m('rate') }} {{ sortKey === 'rate' ? (desc ? '↓' : '↑') : '↕' }}</button></th>
+              <th :title="m('stateTip')">{{ m('history') }} · {{ m('recentRounds') }}
+                <button v-for="stat in rates" :key="stat.key" class="link ml-2" :title="m(stat.key === 'probeRate' ? 'probeHint' : 'rateHelp')"
+                  @click="desc = sortKey !== stat.key || !desc; sortKey = stat.key">{{ m(stat.key) }} {{ sortKey === stat.key ? (desc ? '↓' : '↑') : '↕' }}</button>
+              </th>
               <th>{{ m('ttft') }}</th>
               <th>{{ m('actions') }}</th>
             </tr></thead>
@@ -89,7 +98,7 @@
               <tr v-for="a in rows" :key="a.id" class="border-t border-gray-100 dark:border-dark-700">
                 <td class="min-w-48 max-w-64">
                   <button class="break-all text-left font-semibold hover:text-primary-600" @click="detail = a.id">{{ a.name }}</button>
-                  <p class="muted mt-1">#{{ a.id }} · {{ a.cpr_quota ? 'CPR' : a.type }} · {{ a.plan || '—' }}</p>
+                  <p class="muted mt-1">#{{ a.id }} · {{ a.cpr_quota ? 'CPR' : a.type }} · {{ planLabel(a.plan) || '—' }}</p>
                   <p v-if="a.expires" class="muted">{{ m('expires') }} {{ date(a.expires) }} <strong v-if="Date.parse(a.expires) > Date.now() && Date.parse(a.expires) - Date.now() <= (snapshot?.expiry ?? 7) * 86400000" class="text-orange-600">{{ m('ops.endSoon') }}</strong></p>
                   <div class="mt-2 flex flex-wrap gap-1">
                     <span v-for="g in a.groups" :key="g.id" class="rounded bg-primary-50 px-1.5 text-xs text-primary-700 dark:bg-primary-950 dark:text-primary-300">{{ g.name }}</span>
@@ -99,47 +108,16 @@
                   <span :class="a.unavailable ? 'text-amber-600' : 'text-emerald-600'">{{ m(a.unavailable || 'available') }}</span>
                   <p v-if="a.guard" class="text-xs text-amber-600">{{ m('ops.' + (a.guard === 'cooldown' ? 'cooldownPhase' : a.guard)) }}</p>
                   <p class="mt-1 tabular-nums">{{ load[a.id]?.active ?? '—' }} / {{ a.limit }}</p>
+                  <AccountMonitorActivity :account="a" />
                   <p v-if="load[a.id]?.waiting" class="text-xs text-violet-600">{{ m('queue') }} {{ load[a.id].waiting }}</p>
                 </td>
                 <td class="min-w-44">
-                  <div v-for="w in windows" :key="w" :title="a[`reset_${w}`] ? m('resets') + ' · ' + date(a[`reset_${w}`]!) : ''" class="my-2 flex items-center gap-2 text-xs tabular-nums">
-                    <span>{{ w }}</span>
-                    <template v-if="a[`used_${w}`] != null">
-                      <div class="relative h-1.5 flex-1 rounded bg-gray-100 dark:bg-dark-600" :title="m('threshold') + ' ' + percent(a[`limit_${w}`])">
-                        <div class="h-full rounded" :class="(a[`used_${w}`] ?? 0) >= a[`limit_${w}`] ? 'bg-rose-500' : 'bg-teal-500'" :style="{ width: percent(Math.min(1, a[`used_${w}`] ?? 0)) }" />
-                        <i class="absolute -top-1 h-3.5 w-0.5 bg-gray-500" :style="{ left: percent(a[`limit_${w}`]) }" />
-                      </div>
-                      {{ percent(a[`used_${w}`] ?? 0) }}
-                    </template>
-                    <span v-else class="muted">{{ m(a.cpr_quota === 'ok' ? 'notProvided' : 'unmeasured') }}</span>
-                  </div>
-                  <p v-if="a.cpr_quota" class="muted" :title="m('syncTime')">CPR · {{ a.cpr_quota === 'ok' ? date(a.quota_at!) : m('cpr_' + a.cpr_quota) }}</p>
+                  <AccountMonitorQuota :account="a" />
                 </td>
                 <td class="min-w-80">
-                  <button v-if="!a.rules.length" class="link" @click="editor = { account: a }">{{ m('noRule') }} · {{ m('settings') }}</button>
-                  <div v-for="rule in a.rules" :key="rule.id" class="my-2 space-y-1.5">
-                    <div class="flex items-center gap-2 text-xs">
-                      <button @click="editor = { account: a, planId: rule.id }"
-                        class="min-w-0 flex-1 break-words text-left font-semibold hover:text-primary-600" :title="ruleName(rule)">{{ ruleName(rule) }}</button>
-                      <span class="shrink-0 rounded px-1.5 py-0.5" :class="ruleState(rule) === 'degraded' ? 'bg-rose-100 text-rose-800' : ruleState(rule) === 'normal' ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-700'" :title="m('stateTip')">{{ m(ruleState(rule)) }}</span>
-                      <button v-if="rule.enabled" class="link ml-auto" :disabled="!!running" @click="run(rule)">{{ m('run') }}</button>
-                    </div>
-                    <div v-if="rule.enabled" class="flex flex-wrap items-center gap-x-3 text-xs tabular-nums" :title="m('rateHelp')">
-                      <span :class="history[rule.id].bad ? 'font-semibold text-rose-600 dark:text-rose-400' : ''">{{ m('rate') }} {{ history[rule.id].label }} · {{ history[rule.id].bad }}/{{ history[rule.id].valid }}</span>
-                      <span v-if="history[rule.id].excluded" class="muted">{{ m('excluded') }} {{ history[rule.id].excluded }}</span>
-                      <button v-if="history[rule.id].last" class="link ml-auto" @click="showRound(rule, history[rule.id].last!)">{{ m('lastBad') }} ↗</button>
-                    </div>
-                    <div class="rounds">
-                      <button v-for="r in rule.rounds" :key="r.id" class="rounded-sm hover:ring-2 hover:ring-gray-400"
-                        :class="colors[r.status]" :title="roundLabel(r)" :aria-label="roundLabel(r)" @click="showRound(rule, r)" />
-                      <i v-for="n in 30 - rule.rounds.length" :key="'empty'+n" class="rounded-sm bg-gray-100 dark:bg-dark-600" />
-                    </div>
-                    <div class="muted flex flex-wrap gap-x-2">
-                      <span v-for="s in rule.segments?.slice(-3)" :key="s.start" :class="s.state === 'normal' ? 'text-emerald-600' : 'text-rose-500'" :title="date(s.start) + ' → ' + date(s.end || s.last)">{{ m(s.state) }} {{ duration(s.start, s.end || s.last) }}</span>
-                      <span v-if="rule.pending">{{ m('pending') }} {{ rule.pending.rounds }}/{{ rule.pending.need }}</span>
-                      <span v-if="rule.enabled && rule.next">{{ m('next') }} {{ date(rule.next) }}</span>
-                    </div>
-                  </div>
+                  <AccountQualityHistory :account="a" :running="dialogs?.running"
+                    @edit="dialogs?.edit(a, $event)" @run="dialogs?.run(a, $event)"
+                    @round="(rule, round) => dialogs?.showRound(a, rule, round)" />
                 </td>
                 <td class="whitespace-nowrap">
                   <div class="flex gap-3">
@@ -153,6 +131,7 @@
                 <td class="whitespace-nowrap">
                   <RouterLink class="link block" :to="{ path: '/admin/accounts', query: { monitor_edit: a.id } }">{{ m('editAccount') }}</RouterLink>
                   <RouterLink class="link my-2 block" :to="{ path: '/admin/accounts', query: { monitor_test: a.id } }">{{ m('testAccount') }}</RouterLink>
+                  <RouterLink class="link mb-2 block" :to="{ path: '/admin/user-sessions', query: { account_id: a.id } }">{{ t('admin.userSessions.title') }}</RouterLink>
                   <button class="link block" @click="detail = a.id">{{ m('lifecycle') }}</button>
                   <button class="link mt-2" @click="openErrors(a.id)">503 · {{ eventCounts.get(a.id) || 0 }}</button>
                 </td>
@@ -168,7 +147,7 @@
           <button :disabled="page >= pages" @click="page++">{{ m('nextPage') }}</button>
         </div>
       </section>
-      <AccountQualityView v-if="editor" :inline-editor="editor" @editor-close="closeEditor" />
+      <AccountMonitorDialogs ref="dialogs" @changed="refresh(true)" />
       <AccountLifecycleDetailModal v-if="detail !== null" :show="true" :account-id="detail" @close="detail = null" />
       <BaseDialog :show="errorAccount !== null" :title="m('errors')" :description="m('errorHelp')" width="wide" @close="errorAccount = null">
         <div class="overflow-auto">
@@ -188,63 +167,38 @@
       <BaseDialog :show="budgetOpen" :title="m('estimate')" :description="m('budgetTip')" @close="budgetOpen = false">
         <p class="mb-3 text-sm">{{ m('budget') }}</p>
         <label v-for="p in plans" :key="p" class="mb-2 flex items-center justify-between gap-3">
-          {{ p }}
+          {{ planLabel(p) }}<span v-if="p !== planLabel(p).toLowerCase()" class="muted ml-1 mr-auto">{{ p }}</span>
           <input class="input max-w-44" type="number" min="0" step="any" :value="budgets.get(p) ?? snapshot?.budgets?.[p]" @change="saveBudget(p, $event)" />
         </label>
         <div class="mt-4 grid grid-cols-2 gap-3">
           <span v-for="k in budgetFields" :key="k">{{ m(k) }} · {{ money(estimate[k]) }}</span>
         </div>
       </BaseDialog>
-      <BaseDialog :show="!!selected" :title="m('detail')" @close="closeRound">
-        <template v-if="selected">
-          <p class="mb-3 text-sm">{{ roundLabel(selected.round) }} · {{ ruleName(selected.rule) }}</p>
-          <select v-if="selected.round.results.length > 1" v-model="resultID" class="input mb-3" :aria-label="m('detail')" @change="readResult">
-            <option v-for="id in selected.round.results" :key="id" :value="id">#{{ id }}</option>
-          </select>
-          <template v-if="result">
-            <p class="muted">{{ result.pelican_config?.model_id || selected.rule.model }} · {{ result.status }} · {{ result.latency_ms }} ms · {{ result.quality_action }}</p>
-            <p v-if="selected.rule.kind === 'state_probe'" class="muted">{{ m('probeHint') }}</p>
-            <p class="my-2 break-words text-sm"><strong>{{ m('judge') }} · </strong>{{ result.quality_judgment?.reason || result.error_message || m(selected.round.status) }}</p>
-            <strong class="text-sm">{{ m('answer') }}</strong>
-            <pre class="mt-3 whitespace-pre-wrap break-words rounded-lg bg-gray-50 p-3 text-sm dark:bg-dark-800">{{ result.response_text || '—' }}</pre>
-          </template>
-          <p v-else>{{ m(resultFailed ? 'resultError' : 'loading') }}</p>
-        </template>
-      </BaseDialog>
     </div>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { qualityStats } from '@/utils/accountMonitor'
+import { openAIPlanTypeLabel } from '@/utils/planType'
+import { monitorRuleName, qualityStats, ruleRateKey, ruleState, roundColors as colors, monitorDate as date } from '@/utils/accountMonitor'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import AccountMonitorOps from './AccountMonitorOps.vue'
 import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
 import AccountLifecycleDetailModal from '@/components/account/AccountLifecycleDetailModal.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
-import { useAppStore } from '@/stores'
-import { getMonitorLoad, getMonitorSnapshot, type MonitorLoad, type MonitorSnapshot, type MonitorAccount, type MonitorRule, type MonitorRound, type RoundState } from '@/api/admin/accountMonitor'
-import { getResult } from '@/api/admin/scheduledTests'
-import { runQualityPlan } from '@/api/admin/accountQuality'
-import type { ScheduledTestResult } from '@/types'
+import AccountQualityHistory from '@/components/account/AccountQualityHistory.vue'
+import AccountMonitorDialogs from '@/components/account/AccountMonitorDialogs.vue'
+import AccountMonitorActivity from '@/components/account/AccountMonitorActivity.vue'
+import AccountMonitorQuota from '@/components/account/AccountMonitorQuota.vue'
+import { getMonitorLoad, getMonitorSnapshot, type MonitorLoad, type MonitorSnapshot, type MonitorAccount, type RoundState } from '@/api/admin/accountMonitor'
 
 const { t } = useI18n()
 const m = (key: string) => t('admin.accountMonitor.' + key)
-const app = useAppStore()
-const windows = ['5h', '7d'] as const
+const dialogs = ref<InstanceType<typeof AccountMonitorDialogs>>()
 const roundStates: RoundState[] = ['normal', 'degraded', 'limited', 'error', 'unknown']
-const colors = { normal: 'bg-emerald-500', degraded: 'bg-rose-500', limited: 'bg-amber-400', error: 'bg-slate-500', unknown: 'bg-violet-400' }
-const AccountQualityView = defineAsyncComponent(() => import('./AccountQualityView.vue'))
-const editor = shallowRef<{ account?: MonitorAccount; planId?: number }>()
-function closeEditor(message: string) {
-  editor.value = undefined
-  if (message) app.showError(message)
-  nextHistory = 0
-  void refresh(true)
-}
 const snapshot = shallowRef<MonitorSnapshot>()
 const load = shallowRef<MonitorLoad>({})
 const automatic = ref(true)
@@ -289,11 +243,13 @@ const route = useRoute()
 const query = ref(route?.query?.account_id ? '#' + route.query.account_id : '')
 const cprOnly = ref(false)
 const cprCount = computed(() => accounts.value.filter(a => a.cpr_quota).length)
-const history = computed(() => Object.fromEntries(accounts.value.flatMap(a => a.rules.map(r =>
-  [r.id, { ...qualityStats([r]), last: r.rounds.find(v => v.status === 'degraded') }] as const
-))))
-const withBad = computed(() => accounts.value.filter(a => qualityStats(a.rules).bad).length)
-const overall = computed(() => qualityStats(filtered.value.flatMap(a => a.rules)))
+const withBad = computed(() => accounts.value.filter(a => qualityStats(a.rules, 'rate').bad).length)
+const rates = computed(() => {
+  const rules = filtered.value.flatMap(a => a.rules).filter(r => r.enabled)
+  const keys = new Set(rules.map(ruleRateKey))
+  if (!keys.size) keys.add('rate')
+  return (['rate', 'probeRate'] as const).filter(key => keys.has(key)).map(key => ({ key, ...qualityStats(rules, key) }))
+})
 const group = ref(0)
 const plan = ref('')
 const status = ref('')
@@ -302,26 +258,13 @@ const allCapacity = ref(false)
 const detail = ref<number | null>(null)
 const page = ref(1)
 const pageSize = 20
-const isPaid = (a: MonitorAccount) => /^(plus|pro|team|business|enterprise|edu|go)(?:$|[ _\d-])/i.test(a.plan)
-const questionNames: Record<string, string> = {
-  candy: 'qualityOps.questionCandy', ciallo: 'qualityOps.ciallo.title',
-  random_reasoning: 'qualityOps.questionRandom', state_probe: 'qualityOps.questionStateProbe'
-}
-function ruleName(rule: MonitorRule) {
-  const key = questionNames[rule.kind]
-  const question = rule.name || (key ? t(key) : rule.kind)
-  return [question, rule.channel, rule.models.join(' / ') || rule.model].filter(Boolean).join(' · ') || '#' + rule.id
-}
-function ruleState(rule: MonitorRule) {
-  if (!rule.enabled) return 'disabled'
-  const latest = rule.rounds[0]?.status
-  if (latest === 'degraded' && rule.pending) return 'pending'
-  return latest ?? 'untested'
-}
+const planLabel = (plan: string) => openAIPlanTypeLabel(plan) || plan
+const isPaid = (a: MonitorAccount) => /^(plus|pro|team|business|enterprise|edu|go)(?:$|[ _\d-])/i.test(planLabel(a.plan))
 function matchesGrade(a: MonitorAccount) {
   if (!grade.value) return true
   const enabled = a.rules.filter(r => r.enabled)
-  if (grade.value === 'anyBad') return qualityStats(enabled).bad > 0
+  if (grade.value === 'anyBad') return qualityStats(enabled, 'rate').bad > 0
+  if (grade.value === 'probeBad') return qualityStats(enabled, 'probeRate').bad > 0
   if (grade.value === 'noRule') return !enabled.length
   if (grade.value === 'normal') return enabled.length && enabled.every(r => ruleState(r) === 'normal')
   return enabled.some(r => ruleState(r) === grade.value)
@@ -339,12 +282,12 @@ function matchesStatus(a: MonitorAccount) {
 }
 const filtered = computed(() => accounts.value.filter(a =>
   (!cprOnly.value || a.cpr_quota) &&
-  (/^#\d+$/.test(query.value) ? query.value === '#' + a.id : !query.value || [a.name, '#' + a.id, ...a.rules.map(ruleName)].some(text => text.toLowerCase().includes(query.value.toLowerCase()))) &&
+  (/^#\d+$/.test(query.value) ? query.value === '#' + a.id : !query.value || [a.name, '#' + a.id, ...a.rules.map(r => monitorRuleName(r, t))].some(text => text.toLowerCase().includes(query.value.toLowerCase()))) &&
   (!group.value || a.groups.some(g => g.id === group.value)) &&
   (!plan.value || (plan.value === ':paid' ? isPaid(a) : plan.value === a.plan)) &&
   matchesStatus(a) && matchesGrade(a)
 ))
-const sortKeys = ['id', 'account', 'plan', 'available', 'load', 'queue', 'used_5h', 'used_7d', 'rate', 'results', 'ttft3', 'ttft15', 'ttft150', 'recent', 'expires', 'errors'] as const
+const sortKeys = ['id', 'account', 'plan', 'available', 'load', 'queue', 'used_5h', 'used_7d', 'rate', 'probeRate', 'results', 'ttft3', 'ttft15', 'ttft150', 'recent', 'expires', 'errors'] as const
 const sortKey = ref<typeof sortKeys[number]>('id')
 const desc = ref(false)
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
@@ -352,13 +295,14 @@ function sortValue(a: MonitorAccount) {
   switch (sortKey.value) {
     case 'id': return a.id
     case 'account': return a.name
-    case 'plan': return a.plan || null
+    case 'plan': return planLabel(a.plan) || null
     case 'available': return Number(!!a.unavailable)
     case 'load': return load.value[a.id]?.active
     case 'queue': return load.value[a.id]?.waiting
     case 'used_5h': return a.used_5h
     case 'used_7d': return a.used_7d
-    case 'rate': return qualityStats(a.rules).rate
+    case 'rate':
+    case 'probeRate': return qualityStats(a.rules, sortKey.value).rate
     case 'results': {
       const ranks = a.rules.filter(r => r.enabled).map(r => ['degraded','error','limited','pending','unknown','untested','normal'].indexOf(ruleState(r)))
       return ranks.length ? Math.min(...ranks) : null
@@ -390,8 +334,8 @@ watch(pages, n => { page.value = Math.min(page.value, n) })
 const available = computed(() => filtered.value.filter(a => !a.unavailable))
 const covered = computed(() => filtered.value.filter(a => a.rules.some(r => r.enabled)).length)
 const paid = computed(() => filtered.value.filter(isPaid))
-const plus = computed(() => paid.value.filter(a => /^plus/i.test(a.plan)).length)
-const pro = computed(() => paid.value.filter(a => /^pro/i.test(a.plan)).length)
+const plus = computed(() => paid.value.filter(a => /^plus/i.test(planLabel(a.plan))).length)
+const pro = computed(() => paid.value.filter(a => /^pro/i.test(planLabel(a.plan))).length)
 const occupancy = computed(() => {
   const pool = allCapacity.value ? filtered.value : available.value
   const complete = pool.every(a => load.value[a.id])
@@ -454,62 +398,7 @@ const estimate = computed(() => {
   return value
 })
 const money = (n: number) => estimate.value.n ? '$' + n.toFixed(2) : '—'
-const percent = (n: number) => Math.round(n * 1000) / 10 + '%'
 const seconds = (ms: number | null) => ms == null ? '—' : (ms / 1000).toFixed(2) + 's'
-const date = (raw: string | null) => raw ? new Date(raw).toLocaleString([], { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—'
-function duration(start: string, end: string) {
-  const mins = Math.floor((Date.parse(end) - Date.parse(start)) / 60000)
-  if (mins >= 1440) return Math.floor(mins / 1440) + m('day')
-  if (mins >= 60) return Math.floor(mins / 60) + m('hour')
-  return (mins > 0 ? mins : '<1') + m('minute')
-}
-
-const running = ref(0)
-async function run(rule: MonitorRule) {
-  if (running.value || !rule.enabled || !window.confirm(m('confirm'))) return
-  running.value = rule.id
-  try {
-    await runQualityPlan(rule.id)
-    app.showSuccess(m('submitted'))
-  } catch {
-    app.showError(m('runError'))
-  } finally {
-    running.value = 0
-  }
-}
-const roundLabel = (r: MonitorRound) => date(r.at) + ' · ' + m(r.status) + ' · ' + r.passed + '/' + r.total
-const selected = shallowRef<{ rule: MonitorRule; round: MonitorRound }>()
-const resultID = ref(0)
-const result = shallowRef<ScheduledTestResult>()
-const resultFailed = ref(false)
-function showRound(rule: MonitorRule, round: MonitorRound) {
-  selected.value = { rule, round }
-  if (!round.results.length) {
-    result.value = undefined
-    resultID.value = 0
-    resultFailed.value = true
-    return
-  }
-  resultID.value = round.results[0]
-  void readResult()
-}
-function closeRound() {
-  selected.value = undefined
-  result.value = undefined
-  resultID.value = 0
-}
-async function readResult() {
-  if (!selected.value) return
-  const id = resultID.value
-  resultFailed.value = false
-  result.value = undefined
-  try {
-    const data = await getResult(selected.value.rule.id, id)
-    if (resultID.value === id) result.value = data
-  } catch {
-    if (resultID.value === id) resultFailed.value = true
-  }
-}
 </script>
 
 <style scoped>
@@ -532,5 +421,4 @@ th, td { @apply px-3 py-3; }
   .monitor-table th:first-child, .monitor-table th:last-child { z-index: 11; }
 }
 th { @apply whitespace-nowrap text-xs font-semibold text-gray-500 dark:text-dark-300; }
-.rounds { display: grid; grid-template-columns: repeat(30, minmax(6px, 1fr)); gap: 2px; height: 15px; }
 </style>

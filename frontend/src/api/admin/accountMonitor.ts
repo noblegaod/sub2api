@@ -25,6 +25,7 @@ export interface MonitorRule {
 }
 
 export interface MonitorAccount {
+  activity?: { sessions: number | null; rpm: number }
   cpr_quota?: 'ok' | 'pool' | 'empty' | 'missing' | 'unavailable' | 'stale' | 'unsupported'
   quota_at?: string
   reset_5h?: string
@@ -67,8 +68,8 @@ export interface MonitorSnapshot {
 
 export type MonitorLoad = Record<number, { active: number; waiting: number }>
 
-export async function getMonitorSnapshot() {
-  const { data } = await apiClient.get<MonitorSnapshot>('/admin/account-monitor/dashboard')
+export async function getMonitorSnapshot(signal?: AbortSignal) {
+  const { data } = await apiClient.get<MonitorSnapshot>('/admin/account-monitor/dashboard', { signal })
   return data
 }
 

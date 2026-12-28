@@ -31,6 +31,8 @@
       </svg>
     </CapacityBadge>
 
+    <AccountMonitorActivity v-if="monitor" :account="monitor" :hide-rpm="showRpmLimit" />
+
     <!-- API Key 账号配额限制 -->
     <QuotaBadge v-if="showDailyQuota" :used="account.quota_daily_used ?? 0" :limit="account.quota_daily_limit!" label="D" />
     <QuotaBadge v-if="showWeeklyQuota" :used="account.quota_weekly_used ?? 0" :limit="account.quota_weekly_limit!" label="W" />
@@ -42,6 +44,8 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Account } from '@/types'
+import type { MonitorAccount } from '@/api/admin/accountMonitor'
+import AccountMonitorActivity from './AccountMonitorActivity.vue'
 import AccountConcurrencyProgress from './AccountConcurrencyProgress.vue'
 import AccountAdmissionProgress from './AccountAdmissionProgress.vue'
 import { supportsAccountQuota } from '@/utils/accountQuota'
@@ -50,6 +54,7 @@ import QuotaBadge from '@/components/account/QuotaBadge.vue'
 
 const props = defineProps<{
   account: Account
+  monitor?: MonitorAccount
   concurrencyUpgradeEnabled?: boolean
 }>()
 

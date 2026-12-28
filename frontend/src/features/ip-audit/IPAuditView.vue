@@ -23,7 +23,7 @@
         </div>
       </div>
       <KeepAlive>
-        <IPRiskSettings v-if="activeTab === 'config' || activeTab === 'records'" expanded :view="activeTab" :admin-id="auth.user?.id" />
+        <IPRiskSettings v-if="activeTab === 'config' || activeTab === 'records'" expanded :initial-ip="typeof route.query.ip === 'string' ? route.query.ip : ''" :view="activeTab" :admin-id="auth.user?.id" />
         <KeyRiskPanel v-else-if="activeTab === 'keys'" :admin-id="auth.user?.id" @configure="selectTab('config')" />
         <IPAuditPanel v-else class="card px-4 sm:px-6 lg:px-8" @configure="selectTab('config')" />
       </KeepAlive>

@@ -746,6 +746,10 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 		if buildErr != nil {
 			return nil, buildErr
 		}
+		// 同一连接的每一轮独立去重，同轮重建请求保留标识。
+		if id := upstreamReq.Header.Get("X-Sub2api-Dispatch-Id"); id != "" && account.UsesCPRUserRouting() {
+			upstreamReq.Header.Set("X-Sub2api-Dispatch-Id", fmt.Sprintf("%s-%d", id, turn))
+		}
 		if responsesLite {
 			upstreamReq.Header.Set(responsesLiteHeader, "true")
 		}
@@ -834,6 +838,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 			forwardStart = requesttiming.Now(ctx)
 		}
 		resp, err = s.doOpenAIUpstream(upstreamReq, proxyURL, account)
+		rememberSessionReceipt(c, account, turn, resp)
 		if err != nil {
 			var phaseTimeout *openAIHTTPPhaseTimeout
 			if errors.As(err, &phaseTimeout) {

@@ -47,6 +47,7 @@ const items = computed((): SmartOpsNavItem[] => [
   ...(authStore.isAdmin ? [{ path: '/admin/qqbot/overview', label: 'qqbot.title', noticeId: NEW_FEATURE_NOTICES.qqCommunity }] : []),
   { path: '/admin/channel-config', label: 'channelConfig.title', noticeId: NEW_FEATURE_NOTICES.channelConfig },
   ...(authStore.isAdmin ? [{ path: '/admin/account-monitor', label: 'admin.accountMonitor.title' }] : []),
+  ...(authStore.isAdmin ? [{ path: '/admin/user-sessions', label: 'admin.userSessions.title' }] : []),
   { path: '/admin/account-quality', label: 'qualityOps.title', noticeId: NEW_FEATURE_NOTICES.qualityRetestRest },
   { path: '/admin/controlled-experiments', label: 'controlledExperiments.title' },
   { path: '/admin/token-guard-v2', label: 'tokenGuardV2.title' },

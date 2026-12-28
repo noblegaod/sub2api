@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/tidwall/gjson"
 )
 
@@ -30,6 +31,7 @@ func applyOpenAICPRSessionHeaders(c *gin.Context, account *Account, dst http.Hea
 	// 身份只来自网关认证结果，不信任客户端输入，也不转发到普通上游。
 	dst.Del("X-Sub2api-User-Id")
 	dst.Del("X-Sub2api-Key-Id")
+	dst.Del("X-Sub2api-Dispatch-Id")
 	if c == nil || c.Request == nil || !account.isCPRChannel() {
 		return nil
 	}
@@ -42,6 +44,16 @@ func applyOpenAICPRSessionHeaders(c *gin.Context, account *Account, dst http.Hea
 		}
 		dst.Set("X-Sub2api-User-Id", strconv.FormatInt(key.UserID, 10))
 		dst.Set("X-Sub2api-Key-Id", strconv.FormatInt(key.ID, 10))
+		// 只在受信任的内网中继使用；外部关联号可由客户端指定，不能作执行凭证。
+		if isInternalCPRBaseURL(account.GetOpenAIBaseURL()) {
+			const dispatchKey = "sub2api.cpr.dispatch"
+			id := c.GetString(dispatchKey)
+			if id == "" {
+				id = uuid.NewString()
+				c.Set(dispatchKey, id)
+			}
+			dst.Set("X-Sub2api-Dispatch-Id", id)
+		}
 	}
 	src := c.Request.Header
 	for _, field := range []struct {

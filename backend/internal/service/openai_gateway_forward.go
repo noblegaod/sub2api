@@ -1674,6 +1674,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			defer stop()
 			nativeHTTPAttempts++
 			res, e := s.doOpenAIUpstream(upstreamReq, proxyURL, account)
+			rememberSessionReceipt(c, account, 0, res)
 			if auditSocket != "" {
 				code := 0
 				if res != nil {

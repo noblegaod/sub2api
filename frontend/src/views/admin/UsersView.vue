@@ -720,6 +720,16 @@
         <div class="py-1">
           <template v-for="user in users" :key="user.id">
             <template v-if="user.id === activeMenuId">
+              <a
+                v-if="creditAuth.isAdmin"
+                :href="'/admin/user-sessions?user_id=' + user.id"
+                target="_blank" rel="noopener"
+                class="flex w-full items-center gap-2 px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700"
+                @click="closeActionMenu"
+              >
+                <Icon name="chat" size="sm" class="text-gray-400" />
+                {{ t('admin.userSessions.title') }}
+              </a>
               <!-- View API Keys -->
               <button
                 @click="handleViewApiKeys(user); closeActionMenu()"

@@ -56,6 +56,9 @@ func (s *AccountMonitorService) Tick(parent context.Context) {
 	if err := s.sendMonitorReport(ctx); err != nil {
 		logger.LegacyPrintf("service.account_monitor", "report: %v", err)
 	}
+	if err := s.syncSessionRoutes(ctx); err != nil {
+		logger.LegacyPrintf("service.account_monitor", "session routes: %v", err)
+	}
 }
 
 type MonitorRobot struct {

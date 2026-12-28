@@ -9,6 +9,7 @@ export default {
  upstreamHTTPNote: '上游 HTTP 错误率 = 上游 HTTP 4xx/5xx 响应数 ÷ 已观测 HTTP 2xx–5xx 响应数 × 100（{failures} / {total}）。按收到响应头时间统计最近{minutes}分钟（含边界）。每次重试独立计数，先失败后成功仍为两次。来源仅此服务进程，最多保留最近65,536条响应及24小时，保留样本起点 {since}。{validity} 统计各平台通过共用 HTTP 传输的推理 POST，包含使用该传输的质量检测；排除本地认证、余额、调度拒绝、收到响应头前取消及未收到响应的网络／传输失败。未识别 HTTP 200 流内／业务错误、不完整流、原生 WebSocket 或插件／绕过传输；并非用户最终错误率。其他实例及采集前历史未知。每30秒刷新；切换服务实例可能改变样本。无样本显示未采集。',
  column: '性能 · 近{minutes}分钟', title: '账号性能阈值监控',
  tps: '平均 TPS', degradation: '降智率 · {minutes}m', ttft: '首字平均值',
+ windowQualityNote: '近 {minutes} 分钟共 {samples} 轮有效检测。性能指标汇总各模型的答题、状态探针和达到连续限流判定的轮次。账号检测按每条规则最近 30 轮分别统计，两个数值可能不同。',
  upstream_error: '上游 HTTP 错误率',
  uncollected: '未采集', unavailable: '暂不可用', configure: '配置阈值',
  paused: '已自动暂停', enabled: '每30秒评估阈值',

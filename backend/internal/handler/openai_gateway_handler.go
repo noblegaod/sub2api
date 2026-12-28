@@ -851,6 +851,14 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		return
 	}
 	reqModel := ingressFields.Model
+	sessionTurn := service.NewSessionTurn(apiKey, service.ExtractOpenAIClientSessionID(c, sessionHashBody), reqModel, GetInboundEndpoint(c), ip.GetTrustedClientIP(c), c.Request.UserAgent(), "http", requestStart)
+	sessionTurn.Compact = nativeV2 || legacyCompact
+	defer func() {
+		if c.GetBool("session.apiKeyQueueTimeout") {
+			sessionTurn.Outcome = "queue_timeout"
+		}
+		h.gatewayService.FinishSessionTurn(sessionTurn, c.Writer.Status())
+	}()
 	ensureCompositeTargetPlatform(c, apiKey, reqModel)
 	if !openAICompatibleTextTargetAllowed(c, apiKey, reqModel) {
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Model is not supported by this OpenAI-compatible endpoint for composite groups")
@@ -1595,6 +1603,8 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			}
 			return h.gatewayService.Forward(rpmAdmission.forwardContext(forwardCtx, account), c, account, attemptBody)
 		}()
+		sessionTurn.Observe(c.Request.Context(), account, result, err)
+		sessionTurn.TakeReceipt(c, 0)
 		if videoSlotErr != nil {
 			h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "server_error", videoSlotErr.Error(), streamStarted)
 			return
@@ -3723,6 +3733,41 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 		closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, "model is required in first response.create payload")
 		return
 	}
+	// 同一连接可能有多个轮次；在重建连接时只迁移尚未完成的当前轮。
+	var sessionMu sync.Mutex
+	sessionTurns := make(map[int]service.SessionTurn)
+	startSessionTurn := func(turn int, raw []byte, model string, at time.Time) {
+		sessionMu.Lock()
+		defer sessionMu.Unlock()
+		if _, exists := sessionTurns[turn]; exists {
+			return
+		}
+		tr := service.NewSessionTurn(apiKey, service.ExtractOpenAIClientSessionID(c, raw), model, GetInboundEndpoint(c), ip.GetTrustedClientIP(c), c.Request.UserAgent(), "ws", at)
+		tr.Compact = isOpenAIRemoteCompactionV2Request(raw)
+		sessionTurns[turn] = tr
+	}
+	startSessionTurn(1, firstMessage, reqModel, firstTurnStartedAt)
+	markAdmission := func(turn int, err error) {
+		sessionMu.Lock()
+		defer sessionMu.Unlock()
+		tr, ok := sessionTurns[turn]
+		if !ok {
+			return
+		}
+		status, _, code, _ := concurrencyErrorResponse(err, "user")
+		tr.Status = status
+		if code == apiKeyQueueTimeoutCode {
+			tr.Outcome = "queue_timeout"
+		}
+		sessionTurns[turn] = tr
+	}
+	defer func() {
+		sessionMu.Lock()
+		defer sessionMu.Unlock()
+		for _, tr := range sessionTurns {
+			h.gatewayService.FinishSessionTurn(tr, 0)
+		}
+	}()
 	service.SetOpenAIWSRecoveryPrincipal(c, subject.UserID, apiKey.ID)
 	shadowSession := h.gatewayService.GenerateSessionHashWithFallback(c, firstMessage,
 		openAIWSIngressFallbackSessionSeed(subject.UserID, apiKey.ID, apiKey.GroupID))
@@ -3951,6 +3996,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	ctx = service.WithAPIKeyQueueRequestPermissions(ctx, firstTurnQueuePermissions)
 	userReleaseFunc, userAcquired, err := admitOpenAIWSTurn(h.concurrencyHelper, ctx, c, subject.UserID, subject.Concurrency, apiKey.ID, apiKey.ConcurrencyLimit)
 	if err != nil {
+		markAdmission(1, err)
 		closeOpenAIWSAdmissionError(wsConn, reqLog, "openai.websocket_user_slot_acquire_failed", err)
 		return
 	}
@@ -4503,6 +4549,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			APIKeyModelMapping:          len(apiKey.ModelMapping) > 0,
 			TurnStarted:                 recordTurnStart,
 			BeforePayloadParse: func(turn int, raw []byte, effectiveModel string) error {
+				startSessionTurn(turn, raw, effectiveModel, time.Now())
 				if err := h.gatewayService.CheckOpenAIMediaFiles(c.Request.Context(), apiKey, account, raw); err != nil {
 					return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "Referenced media file unavailable", err)
 				}
@@ -4742,6 +4789,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				turnQueueCtx := service.WithAPIKeyQueueRequestPermissions(turnBillingCtx, turnQueuePermissions)
 				userReleaseFunc, accountReleaseFunc, err := h.admitOpenAIWSTurnForPricing(turnQueueCtx, c, subject.UserID, subject.Concurrency, apiKey, account, accountMaxConcurrency, turn, reqLog, &turnPricing)
 				if err != nil {
+					markAdmission(turn, err)
 					return err
 				}
 				currentUserRelease = userReleaseFunc
@@ -4787,6 +4835,29 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				if result != nil {
 					turnUpstreamModel = strings.TrimSpace(result.UpstreamModel)
 				}
+				sessionMu.Lock()
+				tr, tracked := sessionTurns[turn]
+				if !tracked {
+					tr = service.NewSessionTurn(apiKey, service.ExtractOpenAIClientSessionID(c, cyberBlockBody), turnRequestedModel, GetInboundEndpoint(c), ip.GetTrustedClientIP(c), c.Request.UserAgent(), "ws", time.Now())
+				}
+				if !turnStart.IsZero() {
+					tr.Start = turnStart
+				}
+				delete(sessionTurns, turn)
+				if result == nil && turnErr == nil {
+					// Local bridge warmups and control frames have no model execution.
+				} else if tr.Account == 0 && tr.Status >= 400 {
+					h.gatewayService.FinishSessionTurn(tr, tr.Status)
+				} else {
+					tr.Observe(ctx, account, result, turnErr)
+					tr.TakeReceipt(c, turn)
+					if turnErr != nil && result == nil {
+						sessionTurns[turn] = tr
+					} else {
+						h.gatewayService.FinishSessionTurn(tr, 0)
+					}
+				}
+				sessionMu.Unlock()
 				var turnMapping service.ChannelMappingResult
 				if snapshot := turnChannelMapping.Load(); snapshot != nil && snapshot.turn == turn {
 					turnMapping = snapshot.mapping
@@ -4926,6 +4997,16 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				return
 			}
 			initialDispatchStarted = true
+			sessionMu.Lock()
+			if len(sessionTurns) == 1 {
+				for n, tr := range sessionTurns {
+					if n != 1 {
+						delete(sessionTurns, n)
+						sessionTurns[1] = tr
+					}
+				}
+			}
+			sessionMu.Unlock()
 			resetCyberTurnBodies(wsFirstMessage, firstIdentityDecision.effective)
 			err := h.gatewayService.ProxyResponsesWebSocketFromClient(wsAttemptCtx, c, wsConn, account, token, wsFirstMessage, hooks)
 			personalTurns.Close()
@@ -5464,6 +5545,9 @@ func (h *OpenAIGatewayHandler) acquireImageGenerationSlot(c *gin.Context, stream
 // handleConcurrencyError handles concurrency-related acquire errors.
 func (h *OpenAIGatewayHandler) handleConcurrencyError(c *gin.Context, err error, slotType string, streamStarted bool) {
 	status, errType, code, message := concurrencyErrorResponse(err, slotType)
+	if code == apiKeyQueueTimeoutCode {
+		c.Set("session.apiKeyQueueTimeout", true)
+	}
 	h.handleStreamingAwareErrorWithCode(c, status, errType, code, message, streamStarted, false)
 }
 

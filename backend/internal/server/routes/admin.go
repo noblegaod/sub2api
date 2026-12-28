@@ -90,6 +90,7 @@ func RegisterAdminRoutes(
 		registerAccountRoutes(admin, h, stepUpAuth)
 		registerAccountLifecycleRoutes(admin, h)
 		if monitor := h.Admin.AccountMonitor; monitor != nil {
+			admin.GET("/user-sessions", middleware.AdminOnly(), monitor.UserSessions)
 			group := admin.Group("/account-monitor", middleware.AdminOnly())
 			group.GET("/dashboard", monitor.Dashboard)
 			group.GET("/live", monitor.Live)

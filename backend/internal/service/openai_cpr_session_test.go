@@ -318,3 +318,23 @@ func TestOpenAICPRSessionHeadersIsolation(t *testing.T) {
 	c.Request.Header.Add("session-id", "session-b")
 	require.ErrorContains(t, applyOpenAICPRSessionHeaders(c, account, dst), "conflicting session-id")
 }
+
+func TestOpenAICPRInternalDispatchIdentity(t *testing.T) {
+	account := newOpenAIImageGenerationControlTestAccount()
+	account.Credentials["base_url"] = internalCPRBaseURL
+	account.Extra = map[string]any{OpenAICPRSessionHeadersKey: true, OpenAICPRUserRoutingKey: true}
+	build := func() string {
+		c, _ := newOpenAIImageGenerationControlTestContext(true, "client")
+		c.Set("api_key", &APIKey{ID: 7, UserID: 42})
+		dst := make(http.Header)
+		dst.Set("X-Sub2api-Dispatch-Id", "client-value")
+		require.NoError(t, applyOpenAICPRSessionHeaders(c, account, dst))
+		id := dst.Get("X-Sub2api-Dispatch-Id")
+		require.NotEmpty(t, id)
+		require.NotEqual(t, "client-value", id)
+		require.NoError(t, applyOpenAICPRSessionHeaders(c, account, dst))
+		require.Equal(t, id, dst.Get("X-Sub2api-Dispatch-Id"))
+		return id
+	}
+	require.NotEqual(t, build(), build())
+}

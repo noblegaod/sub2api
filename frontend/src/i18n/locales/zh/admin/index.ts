@@ -6,6 +6,7 @@ import channels from './channels'
 import accounts from './accounts'
 import accountLifecycle from './accountLifecycle'
 import accountMonitor from './accountMonitor'
+import userSessions from './userSessions'
 import resources from './resources'
 import ops from './ops'
 import settings from './settings'
@@ -23,6 +24,7 @@ const messages = {
   ...accounts,
   ...accountLifecycle,
   ...accountMonitor,
+  ...userSessions,
   ...resources,
   ...ops,
   ...settings,

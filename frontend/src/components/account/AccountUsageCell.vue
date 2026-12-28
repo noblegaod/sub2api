@@ -711,6 +711,7 @@
     <AccountQuotaInfo v-if="account.platform === 'gemini' && !isGeminiThirdPartyApiKey" :account="account" />
     <!-- Key/Bedrock accounts: show today stats + optional quota bars -->
     <div v-else class="space-y-1">
+      <AccountMonitorQuota v-if="monitor?.cpr_quota" :account="monitor" compact />
       <!-- 按 state 存在与否挂载（不再要求 eligible）：ollama_cloud 本体平台
            不合格时后端也下发 state（带 eligible_reason），cell 负责展示可解释
            提示；legacy 宿主平台仍是仅 eligible 下发，行为不变。 -->
@@ -789,7 +790,7 @@
 
       <!-- No data at all -->
       <div
-        v-if="!todayStats && !todayStatsLoading && !hasApiKeyQuota && !(account.platform === 'deepseek' && cnBalanceCellVisible) && !account.ollama_cloud_usage && !account.opencode_go_usage?.eligible"
+        v-if="!monitor?.cpr_quota && !todayStats && !todayStatsLoading && !hasApiKeyQuota && !(account.platform === 'deepseek' && cnBalanceCellVisible) && !account.ollama_cloud_usage && !account.opencode_go_usage?.eligible"
         class="text-xs text-gray-400"
       >-</div>
     </div>
@@ -814,6 +815,8 @@ import { formatCompactNumber, formatDateTime } from '@/utils/format'
 import { isOfficialGeminiBaseUrl } from '@/utils/geminiExplicitCache'
 import { supportsAccountQuota } from '@/utils/accountQuota'
 import UsageProgressBar from './UsageProgressBar.vue'
+import AccountMonitorQuota from './AccountMonitorQuota.vue'
+import type { MonitorAccount } from '@/api/admin/accountMonitor'
 import AccountQuotaInfo from './AccountQuotaInfo.vue'
 import OpenAIQuotaResetCell from './OpenAIQuotaResetCell.vue'
 import GrokQuotaProbeCell from './GrokQuotaProbeCell.vue'
@@ -834,6 +837,7 @@ const USAGE_CACHE_TTL = 5 * 60 * 1000 // 5 minutes
 const props = withDefaults(
   defineProps<{
     account: Account
+    monitor?: MonitorAccount
     noticeUserId?: number | null
     todayStats?: WindowStats | null
     todayStatsError?: string | null

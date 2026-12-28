@@ -3,9 +3,9 @@
     <TablePageLayout>
       <template #filters>
         <div ref="whitelistBatchStatusTarget" />
-        <div class="flex flex-wrap-reverse items-start justify-between gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <AccountTableFilters
-            class="lg:w-auto lg:flex-1"
+            class="lg:flex-[1_1_62rem]"
             v-model:searchQuery="params.search"
             :filters="params"
             :groups="groups"
@@ -14,6 +14,7 @@
             @update:searchQuery="debouncedReload"
           />
           <AccountTableActions
+            class="lg:ml-auto"
             :loading="loading"
             @refresh="handleManualRefresh"
             @create="showCreate = true"
@@ -236,7 +237,7 @@
           @select-all-results="handleSelectAllResults"
           @toggle-schedulable="handleBulkToggleSchedulable"
         />
-        <div ref="accountTableRef" class="flex min-h-0 flex-1 flex-col overflow-hidden" :aria-busy="loading" :inert="loading && accounts.length > 0">
+        <div ref="accountTableRef" class="account-table flex min-h-0 flex-1 flex-col overflow-hidden" :class="{ 'inspection-table': inspectionView }" :aria-busy="loading" :inert="loading && accounts.length > 0">
         <DataTable
           ref="dataTableRef"
           :columns="cols"
@@ -244,6 +245,7 @@
           :loading="loading && accounts.length === 0"
           row-key="id"
           :server-side-sort="true"
+          :sticky-actions-column="!inspectionView"
           @sort="handleSort"
           default-sort-key="name"
           default-sort-order="asc"
@@ -252,6 +254,15 @@
           :overscan="5"
           :virtualize-threshold="50"
         >
+          <template #header-name="{ column }">
+            <span>{{ column.label }}</span>
+            <button v-if="authStore.isAdmin" type="button" class="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium normal-case tracking-normal"
+              :class="inspectionView ? 'border-teal-500 bg-teal-50 text-teal-800 dark:bg-teal-900/30 dark:text-teal-300' : 'border-gray-200 bg-white text-primary-700 dark:border-dark-600 dark:bg-dark-800 dark:text-primary-400'"
+              :aria-pressed="inspectionView" :title="t('admin.accountMonitor.inspectionHint')" @click.stop="inspectionView = !inspectionView">
+              <Icon :name="inspectionView ? 'grid' : 'monitorPulse'" size="sm" />
+              {{ t(inspectionView ? 'admin.accountMonitor.standardView' : 'admin.accountMonitor.inspectionView') }}
+            </button>
+          </template>
           <template #header-select>
             <input
               type="checkbox"
@@ -268,20 +279,11 @@
             <span class="font-mono text-xs text-gray-500 dark:text-gray-400">#{{ value }}</span>
           </template>
           <template #cell-name="{ row, value }">
-            <RouterLink v-if="authStore.isAdmin && row.platform === 'openai'" :to="{ path: '/admin/account-monitor', query: { account_id: row.id } }"
-              class="mb-1 flex flex-wrap items-center gap-x-2 text-xs text-primary-700 hover:underline dark:text-primary-400"
-              :title="t('admin.accountMonitor.rateHelp')" @click.stop>
-              <span>{{ t('admin.accountMonitor.openMonitor') }} ↗</span>
-              <span v-if="monitorFailed" class="text-gray-500">{{ t('admin.accountMonitor.monitorFailed') }}</span>
-              <template v-else-if="monitorRows[row.id]">
-                <span :class="{ 'text-rose-600': monitorRows[row.id].stats.bad }">{{ t('admin.accountMonitor.rate') }} {{ monitorRows[row.id].stats.label }} ({{ monitorRows[row.id].stats.bad }}/{{ monitorRows[row.id].stats.valid }})</span>
-                <span v-if="monitorRows[row.id].quota" class="basis-full tabular-nums text-gray-500 dark:text-dark-300">{{ monitorRows[row.id].quota }}</span>
-              </template>
-            </RouterLink>
             <UpstreamCostGuardStatus :extra="row.extra" :user-id="authStore.user?.id" />
-            <a v-if="row.upstream_channel_binding" href="/admin/upstream-channels" class="block text-xs text-primary-600" data-testid="account-current-upstream">{{ row.upstream_channel_binding.channel ? `${row.upstream_channel_binding.channel.name} · ${row.upstream_channel_binding.channel.code}` : t('upstreamEntities.unbound') }}</a>
+            <a v-if="row.upstream_channel_binding && (row.upstream_channel_binding.channel || !monitorRows[row.id]?.cpr_quota)" href="/admin/upstream-channels" class="block text-xs text-primary-600" data-testid="account-current-upstream">{{ row.upstream_channel_binding.channel ? `${row.upstream_channel_binding.channel.name} · ${row.upstream_channel_binding.channel.code}` : t('upstreamEntities.unbound') }}</a>
             <div class="flex flex-col">
               <div class="flex items-center gap-1">
+                <span v-if="inspectionView" class="shrink-0 text-xs text-gray-500">#{{ row.id }} · {{ monitorRows[row.id]?.cpr_quota ? 'CPR' : row.platform }}</span>
                 <HelpTooltip
                   v-if="accountHomepageUrl(row)"
                   :content="accountHomepageUrl(row)"
@@ -320,6 +322,20 @@
               >
                 {{ accountDisplayEmail(row) }}
               </span>
+              <div v-if="authStore.isAdmin && row.platform === 'openai'" class="mt-1.5 max-w-[17rem] space-y-1" @click.stop>
+                <div class="flex flex-wrap items-center gap-x-3 text-xs">
+                  <RouterLink :to="{ path: '/admin/account-monitor', query: { account_id: row.id } }" class="text-primary-700 hover:underline dark:text-primary-400">{{ t('admin.accountMonitor.openMonitor') }} ↗</RouterLink>
+                  <RouterLink :to="{ path: '/admin/user-sessions', query: { account_id: row.id } }" class="text-primary-700 hover:underline dark:text-primary-400">{{ t('admin.userSessions.sessions') }} ↗</RouterLink>
+                  <button v-if="monitorFailed" class="text-amber-700 hover:underline dark:text-amber-400" @click="refreshMonitorRows(true)">
+                    {{ t(monitorRows[row.id] ? 'admin.accountMonitor.staleRetry' : 'admin.accountMonitor.monitorFailed') }} ↻
+                  </button>
+                </div>
+                <AccountQualityHistory v-if="monitorRows[row.id]" :key="row.id" compact
+                  :account="monitorRows[row.id]" :running="monitorDialogs?.running"
+                  @edit="monitorDialogs?.edit(monitorRows[row.id], $event)"
+                  @run="monitorDialogs?.run(monitorRows[row.id], $event)"
+                  @round="(rule, round) => monitorDialogs?.showRound(monitorRows[row.id], rule, round)" />
+              </div>
               <ExcelBPS403Badge :account="row" :groups="accountGroupsForRow(row)" :global-bps-enabled="appStore.cachedPublicSettings?.excel_bps_enabled !== false" />
             </div>
           </template>
@@ -369,11 +385,14 @@
             </div>
           </template>
           <template #cell-capacity="{ row }">
-            <AccountCapacityCell :account="row" :concurrency-upgrade-enabled="concurrencyUpgradeEnabled" />
+            <AccountCapacityCell :account="row" :monitor="authStore.isAdmin ? monitorRows[row.id] : undefined" :concurrency-upgrade-enabled="concurrencyUpgradeEnabled" />
           </template>
           <template #cell-status="{ row }">
             <div class="flex items-center gap-1.5">
               <AccountStatusIndicator :account="row" :global-bps-enabled="appStore.cachedPublicSettings?.excel_bps_enabled !== false" @show-temp-unsched="handleShowTempUnsched" />
+            </div>
+            <div v-if="inspectionView && !authStore.isSimpleMode && accountGroupsForRow(row).length" class="mt-2 max-w-32">
+              <AccountGroupsCell :groups="accountGroupsForRow(row)" :max-display="3" />
             </div>
           </template>
           <template #cell-schedulable="{ row }">
@@ -406,6 +425,7 @@
           </template>
           <template #cell-usage="{ row }">
             <AccountUsageCell
+              :monitor="authStore.isAdmin ? monitorRows[row.id] : undefined"
               :account="row"
               :notice-user-id="authStore.isAdmin ? authStore.user?.id : null"
               :today-stats="todayStatsByAccountId[String(row.id)] ?? null"
@@ -568,6 +588,7 @@
     <UpstreamPools v-if="authStore.isAdmin" ref="upstreamPools" import-only @changed="handlePoolCreated" />
     <EditAccountModal :show="showEdit" :account="edAcc" :proxies="proxies" :proxies-loading="proxiesLoading" :proxies-load-error="proxiesLoadError" :groups="groups" @retry-proxies="retryProxyCatalog" @close="showEdit = false" @updated="handleAccountUpdated" />
     <ReAuthAccountModal :show="showReAuth" :account="reAuthAcc" @close="closeReAuthModal" @reauthorized="handleAccountUpdated" />
+    <AccountMonitorDialogs v-if="authStore.isAdmin" ref="monitorDialogs" @changed="refreshMonitorRows(true)" />
     <AccountTestModal :show="showTest" :account="testingAcc" @close="closeTestModal" @tested="reload" />
     <AccountStatsModal :show="showStats" :account="statsAcc" @close="closeStatsModal" />
     <IQTestModal :show="showIQTest" :account="iqTestingAcc" :accounts="accounts" @close="closeIQTestModal" />
@@ -618,10 +639,11 @@
 <script setup lang="ts">
 import UpstreamPools from '@/components/admin/operations/UpstreamPools.vue'
 import { getMonitorSnapshot, type MonitorAccount } from '@/api/admin/accountMonitor'
-import { qualityStats } from '@/utils/accountMonitor'
+import AccountQualityHistory from '@/components/account/AccountQualityHistory.vue'
+import AccountMonitorDialogs from '@/components/account/AccountMonitorDialogs.vue'
 import UpstreamCostGuardStatus from '@/components/account/UpstreamCostGuardStatus.vue'
 import { isValidAccountCostMultiplier } from '@/utils/accountCost'
-import { ref, reactive, computed, nextTick, onMounted, onUnmounted, toRaw, watch } from 'vue'
+import { ref, shallowRef, reactive, computed, nextTick, onMounted, onUnmounted, toRaw, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
@@ -763,28 +785,36 @@ const handleConfigureNewAPIUpstream = (account: Account) => {
   }
 }
 const route = useRoute()
-const monitorRows = ref<Record<number, { stats: ReturnType<typeof qualityStats>; quota: string }>>({})
+const monitorDialogs = ref<InstanceType<typeof AccountMonitorDialogs>>()
+const monitorRows = shallowRef<Record<number, MonitorAccount>>({})
 const monitorFailed = ref(false)
 let monitorReadAt = 0
-function monitorQuota(a: MonitorAccount) {
-  if (!a.cpr_quota) return ''
-  if (a.cpr_quota !== 'ok') return 'CPR · ' + t(`admin.accountMonitor.cpr_${a.cpr_quota}`)
-  const percent = (v: number | null) => v == null ? '—' : Math.round(v * 1000) / 10 + '%'
-  return 'CPR · 5h ' + percent(a.used_5h) + ' · 7d ' + percent(a.used_7d)
-}
-async function refreshMonitorRows() {
-  if (!authStore.isAdmin || Date.now() - monitorReadAt < 60000) return
-  monitorReadAt = Date.now()
+let monitorController: AbortController | undefined
+async function refreshMonitorRows(force = false) {
+  if (!authStore.isAdmin || accountViewDisposed || (!force && (monitorController || Date.now() - monitorReadAt < 60000))) return
+  monitorController?.abort()
+  const controller = new AbortController()
+  monitorController = controller
   try {
-    const snapshot = await getMonitorSnapshot()
-    monitorRows.value = Object.fromEntries(snapshot.accounts.map(a =>
-      [a.id, { stats: qualityStats(a.rules), quota: monitorQuota(a) }]
-    ))
+    const snapshot = await getMonitorSnapshot(controller.signal)
+    if (controller.signal.aborted) return
+    monitorRows.value = Object.fromEntries(snapshot.accounts.map(a => [a.id, a]))
+    monitorReadAt = Date.now()
     monitorFailed.value = false
   } catch {
-    monitorFailed.value = true
+    if (!controller.signal.aborted) monitorFailed.value = true
+  } finally {
+    if (monitorController === controller) monitorController = undefined
   }
 }
+watch(() => [authStore.isAdmin, authStore.user?.id], () => {
+  monitorController?.abort()
+  monitorRows.value = {}
+  inspectionView.value = false
+  monitorReadAt = 0
+  monitorFailed.value = false
+  void refreshMonitorRows(true)
+})
 const showUpstreamPools = ref(false)
 const showCreate = ref(false)
 const showEdit = ref(false)
@@ -904,6 +934,8 @@ const accountToolsDropdownStyle = computed(() => ({
   left: `${accountToolsDropdownPosition.left}px`,
   width: `${accountToolsDropdownPosition.width}px`
 }))
+const inspectionView = ref(false)
+const inspectionColumns = ['select', 'name', 'usage', 'capacity', 'status', 'performance', 'actions']
 const hiddenColumns = reactive<Set<string>>(new Set())
 const DEFAULT_HIDDEN_COLUMNS = ['today_stats', 'proxy', 'notes', 'scheduler_score', 'rate_multiplier']
 const HIDDEN_COLUMNS_KEY = 'account-hidden-columns'
@@ -1376,6 +1408,7 @@ const setAutoRefreshUpstreamModels = (accountType: (typeof upstreamModelSyncAcco
 }
 
 const toggleColumn = (key: string) => {
+  inspectionView.value = false
   const wasHidden = hiddenColumns.has(key)
   if (hiddenColumns.has(key)) {
     hiddenColumns.delete(key)
@@ -1397,7 +1430,7 @@ const toggleColumn = (key: string) => {
   }
 }
 
-const isColumnVisible = (key: string) => !hiddenColumns.has(key)
+const isColumnVisible = (key: string) => inspectionView.value ? inspectionColumns.includes(key) : !hiddenColumns.has(key)
 const shouldIncludeSchedulerScore = () => isColumnVisible('scheduler_score')
 const syncAccountListDerivedParams = () => {
   // Keep every load path, including auto-refresh and sorting, aligned with the current column visibility.
@@ -1532,6 +1565,11 @@ const refreshPerformance = async () => {
   }
 }
 watch(() => accounts.value.map(account => account.id).join(','), () => { void refreshPerformance() })
+watch(inspectionView, enabled => {
+  if (enabled) void refreshMonitorRows()
+  if (hiddenColumns.has('usage') || !enabled) void refreshTodayStatsBatch()
+  if (!enabled && !hiddenColumns.has('scheduler_score')) void load()
+})
 watch(() => isColumnVisible('performance'), visible => { if (visible) void refreshPerformance() })
 useIntervalFn(() => { void refreshPerformance() }, 30_000)
 
@@ -1552,6 +1590,7 @@ const load = async (options: AccountLoadOptions = {}) => {
 }
 
 const reload = async () => {
+  void refreshMonitorRows(true)
   syncAccountListDerivedParams()
   hasPendingListSync.value = false
   resetAutoRefreshCache()
@@ -1801,6 +1840,7 @@ watch(accounts, (rows) => {
 
 const isAnyModalOpen = computed(() => {
   return (
+    !!monitorDialogs.value?.opened ||
     newAPIConfigAccount.value !== null ||
     showCreate.value ||
     showEdit.value ||
@@ -1959,6 +1999,7 @@ const refreshAccountsIncrementally = async () => {
 }
 
 const handleManualRefresh = async () => {
+  void refreshMonitorRows(true)
   await Promise.all([load(), loadUpstreamBillingProbeGlobalState()])
   // Force usage cells to refetch /usage on explicit user refresh.
   usageManualRefreshToken.value += 1
@@ -2341,11 +2382,15 @@ const toggleableColumns = computed(() =>
 )
 
 // Filtered columns based on visibility
-const cols = computed(() =>
-  allColumns.value.filter(col =>
+const cols = computed(() => {
+  if (inspectionView.value) {
+    return allColumns.value.filter(col => inspectionColumns.includes(col.key))
+      .sort((a, b) => inspectionColumns.indexOf(a.key) - inspectionColumns.indexOf(b.key))
+  }
+  return allColumns.value.filter(col =>
     col.key === 'select' || col.key === 'name' || col.key === 'actions' || !hiddenColumns.has(col.key)
   )
-)
+})
 
 const accountDetailLoading = new Set<number>()
 const loadAccountDetails = async (account: Pick<AccountListItem, 'id'>): Promise<Account | null> => {
@@ -3236,6 +3281,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   accountViewDisposed = true
+  monitorController?.abort()
   todayStatsAbort?.abort()
   todayStatsReqSeq.value++
   accountListContextVersion++
@@ -3267,6 +3313,21 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+/* Keep the pinned name aligned with the checkbox at either table density. */
+.account-table :deep(.table-wrapper) {
+  --select-col-width: 2.5rem;
+}
+
+.account-table :deep(.sticky-col-left-first) {
+  width: var(--select-col-width);
+  min-width: var(--select-col-width);
+  @apply px-2;
+}
+
+.inspection-table :deep(.table-wrapper > table > :is(thead, tbody) > tr > :is(th, td)) {
+  @apply px-2 py-2;
+}
+
 .account-tools-menu-item {
   @apply flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm text-gray-700 transition-colors hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-dark-700;
 }

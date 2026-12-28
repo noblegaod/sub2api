@@ -189,7 +189,7 @@ import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import RiskSettingsSection from './RiskSettingsSection.vue'
 import { ipRiskAPI, type IPBan, type IPBlockRule, type IPRiskConfig, type IPRiskEvent, type IPRiskSnapshot } from './api'
 
-const props = withDefaults(defineProps<{ expanded?: boolean; view?: 'config' | 'records'; adminId?: number }>(), { view: 'config' })
+const props = withDefaults(defineProps<{ expanded?: boolean; initialIp?: string; view?: 'config' | 'records'; adminId?: number }>(), { view: 'config' })
 const initiallyOpen = props.expanded || (typeof window !== 'undefined' && window.location.hash === '#ip-risk-settings')
 const { t, te } = useI18n()
 const tr = (key: string, values: Record<string, number> = {}) => t(`admin.settings.ipRisk.${key}`, values)
@@ -200,7 +200,7 @@ const countries = ref(''), allowedCountries = ref(''), userAgents = ref('')
 const events = ref<IPRiskEvent[]>([]), bans = ref<IPBan[]>([]), anonymousBans = ref<IPBan[]>([])
 const eventsPage = ref(1), eventsPageSize = ref(20), eventsTotal = ref(0)
 let appliedEventFilters = { ip: '', reason: '', category: '' }
-const filterIP = ref(''), filterReason = ref(''), filterCategory = ref(''), checkIP = ref(''), checkUA = ref(''), checkAuth = ref(true)
+const filterIP = ref(props.initialIp || ''), filterReason = ref(''), filterCategory = ref(''), checkIP = ref(''), checkUA = ref(''), checkAuth = ref(true)
 const checkResult = ref<IPRiskEvent | null>(null)
 const anonymousReleaseIP = ref('')
 const showBlacklist = ref(false), showWhitelist = ref(false), whitelistInitialNetwork = ref('')

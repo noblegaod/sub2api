@@ -994,6 +994,7 @@ const adminNavItems = computed((): NavItem[] => {
     { path: '/admin/smart-ops', label: t('accountOps.smartTitle'), icon: SmartOpsIcon, expandOnly: true, children: [
       { path: '/admin/lottery', label: t('lottery.adminTitle'), icon: GiftIcon, hideInSimpleMode: true },
       { path: '/admin/account-monitor', label: t('admin.accountMonitor.title'), icon: QualityOpsIcon, featureFlag: () => authStore.isAdmin },
+      { path: '/admin/user-sessions', label: t('admin.userSessions.title'), icon: UsersIcon, featureFlag: () => authStore.isAdmin },
       { path: '/admin/account-lifecycle', label: t('nav.accountLifecycle'), icon: AccountOpsIcon },
       { path: '/admin/auto-config', label: t('autoConfig.title'), icon: AccountOpsIcon, noticeId: NEW_FEATURE_NOTICES.oauthInitialModelSelection },
       { path: '/admin/priority-scheduling', label: t('priorityScheduling.title'), icon: AccountOpsIcon },

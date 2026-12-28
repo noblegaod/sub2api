@@ -3,6 +3,9 @@
     <div v-for="line in lines" :key="line.key" :data-metric="line.key" class="flex justify-between gap-3 py-0.5">
       <span class="inline-flex items-center text-gray-500 dark:text-gray-400">
         {{ line.label }}
+        <HelpTooltip v-if="line.key === 'degradation'" :content="t('accountPerformance.windowQualityNote', { minutes: windowMinutes, samples: metrics?.quality_samples ?? 0 })" trigger="click" width-class="w-80">
+          <template #trigger><button type="button" class="rounded px-1 text-gray-400" :aria-label="line.label">ⓘ</button></template>
+        </HelpTooltip>
         <template v-if="line.key === 'cache'">
           <NewFeatureBadge v-if="noticeUserId != null" :notice-id="NEW_FEATURE_NOTICES.accountAverageCache" :user-id="noticeUserId" compact />
           <HelpTooltip :content="cacheTooltip" trigger="click" width-class="w-80">

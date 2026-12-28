@@ -27,6 +27,9 @@ func (r *accountMonitorRepository) ReadMonitorStats(ctx context.Context, ids []i
 	if err = monitorFirstTokens(ctx, tx, ids, accounts, at); err != nil {
 		return nil, err
 	}
+	if err = monitorActivity(ctx, tx, ids, accounts, at); err != nil {
+		return nil, err
+	}
 	if err = monitorRounds(ctx, tx, ids, accounts, at); err != nil {
 		return nil, err
 	}
@@ -60,6 +63,35 @@ func (r *accountMonitorRepository) ReadMonitorStats(ctx context.Context, ids []i
 		return nil, err
 	}
 	return events, tx.Commit()
+}
+
+// Keep this query separate from the capped latency sample. A busy account may
+// serve more than 150 requests in five minutes. Missing identities are unknown.
+func monitorActivity(ctx context.Context, tx *sql.Tx, ids []int64, accounts map[int64]*service.MonitorAccount, at time.Time) error {
+	rows, err := tx.QueryContext(ctx, `
+ SELECT account_id,
+  CASE WHEN count(nullif(session_id,''))>0 THEN count(DISTINCT (user_id,session_id)) FILTER (WHERE nullif(session_id,'') IS NOT NULL) END,
+  count(*) FILTER (WHERE created_at > $2::timestamptz - interval '60 seconds')
+ FROM usage_logs
+ WHERE account_id=ANY($1) AND created_at > $2::timestamptz - interval '5 minutes' AND created_at <= $2
+ GROUP BY account_id`, pq.Array(ids), at)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for _, id := range ids {
+		zero := 0
+		accounts[id].Activity = &service.MonitorActivity{Sessions: &zero}
+	}
+	for rows.Next() {
+		var id int64
+		var activity service.MonitorActivity
+		if err := rows.Scan(&id, &activity.Sessions, &activity.RPM); err != nil {
+			return err
+		}
+		accounts[id].Activity = &activity
+	}
+	return rows.Err()
 }
 
 // Take at most 150 recent text requests per account before computing all three

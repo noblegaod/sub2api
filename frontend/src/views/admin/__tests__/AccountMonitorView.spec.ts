@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import AccountMonitorView from '../AccountMonitorView.vue'
+import AccountQualityHistory from '@/components/account/AccountQualityHistory.vue'
 import zh from '@/i18n/locales/zh/admin/accountMonitor'
 import { getMonitorAnalysis, getMonitorSettings, monitorJobs, getMonitorLoad, getMonitorSnapshot, type MonitorAccount, type MonitorSettings } from '@/api/admin/accountMonitor'
 import { getResult } from '@/api/admin/scheduledTests'
@@ -61,6 +62,64 @@ describe('Account monitor', () => {
     expect(wrapper.get('tbody').text()).toContain('未计入 3')
     expect(wrapper.get('tbody').text()).toContain('未提供')
     expect(wrapper.get('tbody').text()).toMatch(/7d\s*0%/)
+    wrapper.unmount()
+  })
+
+  it('keeps state probes separate from graded answers in the summary, sort and filters', async () => {
+    const rule = example.rules[0]
+    const probe = { ...rule, kind: 'state_probe', rounds: [{ ...rule.rounds[0], status: 'degraded' as const }] }
+    const answer = { ...rule, kind: 'candy', rounds: [{ ...rule.rounds[0], status: 'normal' as const }] }
+    vi.mocked(getMonitorSnapshot).mockResolvedValueOnce({ as_of: now, errors: [], accounts: [
+      { ...example, rules: [probe] }, { ...example, id: 11, name: 'beta', rules: [answer] }
+    ] })
+    const wrapper = open()
+    await flushPromises()
+    const summary = wrapper.get('section')
+    expect(summary.findAll('button').find(b => b.text().includes('降智率'))!.get('strong').text()).toBe('0%')
+    expect(summary.findAll('button').find(b => b.text().includes('探针异常率'))!.get('strong').text()).toBe('100%')
+    await wrapper.get('select[aria-label="排序字段"]').setValue('rate')
+    expect(wrapper.get('tbody tr').text()).toContain('beta')
+    await wrapper.get('select[aria-label="全部结果"]').setValue('anyBad')
+    expect(wrapper.text()).not.toContain('alpha')
+    wrapper.unmount()
+  })
+
+  it('shows the active problem first in compact mode and passes the chosen rule and round to the account page', async () => {
+    const rule = example.rules[0]
+    const rounds = (['degraded', 'normal', 'error', 'unknown', 'limited'] as const).map((status, id) =>
+      ({ ...rule.rounds[0], id, status }))
+    const probe = { ...rule, kind: 'state_probe', rounds }
+    const i18n = createI18n({ legacy: false, locale: 'zh', messages: { zh: { admin: zh } } })
+    const wrapper = mount(AccountQualityHistory, {
+      global: { plugins: [i18n] },
+      props: { compact: true, account: { ...example, rules: [{ ...rule, id: 2, enabled: false, models: ['disabled'] }, probe] } }
+    })
+    expect(wrapper.text()).not.toContain('disabled')
+    expect(wrapper.text()).toContain('探针异常率 50% · 1/2')
+    expect(wrapper.text()).toContain('未计入 3')
+    expect(wrapper.findAll('.rounds button')).toHaveLength(5)
+    await wrapper.findAll('.rounds button')[1].trigger('click')
+    expect(wrapper.emitted('round')).toEqual([[probe, rounds[1]]])
+    await wrapper.findAll('button').find(b => b.text() === '立即检测')!.trigger('click')
+    expect(wrapper.emitted('run')).toEqual([[probe]])
+    await wrapper.findAll('button').find(b => b.text() === 'demo')!.trigger('click')
+    expect(wrapper.emitted('edit')).toEqual([[probe.id]])
+    await wrapper.findAll('button').find(b => b.text().includes('展开全部'))!.trigger('click')
+    expect(wrapper.text()).toContain('disabled')
+    wrapper.unmount()
+  })
+
+  it('includes the Pro 100 and Pro 500 SKUs in the paid filter without treating API channels as subscriptions', async () => {
+    vi.mocked(getMonitorSnapshot).mockResolvedValueOnce({ as_of: now, errors: [],
+      accounts: ['prolite', 'promax', 'api'].map((plan, id) => ({ ...example, id: id + 1, plan }))
+    })
+    const wrapper = open()
+    await flushPromises()
+    await wrapper.get('select[aria-label="全部套餐"]').setValue(':paid')
+    expect(wrapper.findAll('tbody tr')).toHaveLength(2)
+    expect(wrapper.get('tbody').text()).toContain('Pro 100')
+    expect(wrapper.get('tbody').text()).toContain('Pro 500')
+    expect(wrapper.get('section').text()).toContain('Pro 2')
     wrapper.unmount()
   })
 

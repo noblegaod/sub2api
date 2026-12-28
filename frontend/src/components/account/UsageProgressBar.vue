@@ -41,11 +41,13 @@
       </span>
 
       <!-- Progress bar container -->
-      <div class="h-1.5 w-8 shrink-0 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700">
+      <div class="relative h-1.5 rounded-full bg-gray-200 dark:bg-gray-700" :class="stretch ? 'min-w-8 flex-1' : 'w-8 shrink-0'">
         <div
-          :class="['h-full transition-all duration-300', barClass]"
+          :class="['h-full rounded-full transition-all duration-300', barClass]"
           :style="{ width: barWidth }"
         ></div>
+        <i v-if="threshold && threshold > 0 && threshold < 100 && !utilizationUnknown"
+          class="absolute -top-0.5 h-2.5 w-0.5 rounded bg-slate-500" :style="{ left: threshold + '%' }" />
       </div>
 
       <!-- Percentage -->
@@ -82,6 +84,8 @@ const props = withDefaults(
     /** fixed: 最小宽度居中徽章；auto: 限宽截断左对齐（监控页组合标签） */
     labelWidth?: 'fixed' | 'auto'
     precisePercent?: boolean
+    stretch?: boolean
+    threshold?: number
   }>(),
   { labelWidth: 'fixed' }
 )
@@ -136,6 +140,7 @@ const labelSizeClass = computed(() =>
 
 // Progress bar color based on utilization
 const barClass = computed(() => {
+  if (props.threshold && props.utilization >= props.threshold && !props.utilizationUnknown) return 'bg-red-500'
   if (props.remainingCapacity) {
     if (props.utilization <= 20) {
       return 'bg-red-500'
@@ -155,6 +160,7 @@ const barClass = computed(() => {
 
 // Text color based on utilization
 const textClass = computed(() => {
+  if (props.threshold && props.utilization >= props.threshold && !props.utilizationUnknown) return 'text-red-600 dark:text-red-400'
   if (props.remainingCapacity) {
     if (props.utilization <= 20) {
       return 'text-red-600 dark:text-red-400'

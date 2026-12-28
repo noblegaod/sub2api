@@ -50,6 +50,9 @@ func TestAccountMonitorStats(t *testing.T) {
 	row := &service.MonitorAccount{ID: a.ID}
 	events, err := NewAccountMonitorRepository(integrationDB).ReadMonitorStats(ctx, []int64{a.ID}, map[int64]*service.MonitorAccount{a.ID: row}, time.Now().Add(time.Second))
 	require.NoError(t, err)
+	require.NotNil(t, row.Activity)
+	require.Nil(t, row.Activity.Sessions)
+	require.Positive(t, row.Activity.RPM)
 	require.Equal(t, [3]int{2, 14, 149}, row.Samples)
 	require.Equal(t, 20.0, *row.FirstToken[0])
 	require.Equal(t, []service.Monitor503{{AccountID: a.ID, UserID: user.ID, Model: "m", Overloaded: 1, Other: 1, Recovered: 1}}, events)
@@ -62,4 +65,26 @@ func TestAccountMonitorStats(t *testing.T) {
 		statuses = append(statuses, round.Status)
 	}
 	require.Equal(t, []string{"normal", "unknown", "error", "unknown", "limited", "unknown", "degraded", "normal"}, statuses)
+}
+
+func TestAccountMonitorActivityWindows(t *testing.T) {
+	ctx := context.Background()
+	account := mustCreateAccount(t, integrationEntClient, &service.Account{Name: uuid.NewString(), Platform: service.PlatformOpenAI})
+	at := time.Now().UTC().Truncate(time.Second)
+	for i := 0; i < 2; i++ {
+		u := mustCreateUser(t, integrationEntClient, &service.User{Email: uuid.NewString() + "@example.invalid"})
+		k := mustCreateApiKey(t, integrationEntClient, &service.APIKey{UserID: u.ID})
+		_, err := integrationDB.ExecContext(ctx, `INSERT INTO usage_logs(user_id,api_key_id,account_id,model,request_id,session_id,created_at)
+    SELECT $1,$2,$3,'demo',$4::text||n,sid,$5::timestamptz-n*interval '1 second'
+    FROM (VALUES (5,'same'),(10,'same'),(35,NULL),(130,'another'),(301,'old'),(-1,'future')) v(n,sid)`,
+			u.ID, k.ID, account.ID, uuid.NewString(), at)
+		require.NoError(t, err)
+	}
+	row := &service.MonitorAccount{ID: account.ID}
+	_, err := NewAccountMonitorRepository(integrationDB).ReadMonitorStats(ctx, []int64{account.ID}, map[int64]*service.MonitorAccount{account.ID: row}, at)
+	require.NoError(t, err)
+	require.NotNil(t, row.Activity)
+	require.Equal(t, 6, row.Activity.RPM)
+	require.NotNil(t, row.Activity.Sessions)
+	require.Equal(t, 4, *row.Activity.Sessions)
 }

@@ -438,6 +438,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			stop := s.startOpenAIHeaderWaitKeepalive(c, reqStream)
 			defer stop()
 			res, e := s.doOpenAIUpstream(upstreamReq, proxyURL, account)
+			rememberSessionReceipt(c, account, 0, res)
 			if auditSocket != "" {
 				code := 0
 				if res != nil {

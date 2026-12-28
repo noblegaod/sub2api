@@ -13,6 +13,7 @@ describe('smart operations sidebar visibility', () => {
       '/admin/priority-scheduling',
       '/admin/channel-config',
       '/admin/account-monitor',
+      '/admin/user-sessions',
       '/admin/account-quality',
       '/admin/token-guard-v2',
       '/admin/pelican-tests',

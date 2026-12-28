@@ -36,6 +36,9 @@ func TestCPRRollout(t *testing.T) {
 		prior, want int64
 	}{
 		{"new", fresh, plain, 0, 20},
+		{"desktop", fresh, []byte(`{"previous_response_id":null,"input":[{"type":"additional_tools"},{"type":"configuration_update"},{"type":"function_call_output","namespace":"agent","name":"context","output":"init"},{"role":"user","content":"hello"}]}`), 0, 20},
+		{"context only", fresh, []byte(`{"input":[{"type":"configuration_update"},{"role":"developer","content":"config"}]}`), 0, 10},
+		{"tool receipt", fresh, []byte(`{"input":[{"role":"user","content":"go"},{"type":"function_call_output","namespace":"agent","name":"context","output":"init","call_id":"123"}]}`), 0, 10},
 		{"existing beats fresh", fresh, plain, 10, 10},
 		{"old root", "01890fbb-e579-7c38-9100-000000000001", plain, 0, 10},
 		{"no id", "", plain, 0, 10},

@@ -84,17 +84,25 @@ func freshCPRDialogue(c *gin.Context, body []byte, sid string, now time.Time, wi
 	if !input.IsArray() {
 		return false
 	}
-	ok := false
+	ok, userMessage, desktopContext := false, false, false
 	input.ForEach(func(_, item gjson.Result) bool {
+		kind := item.Get("type")
+		// CPR accepts Desktop startup context only alongside a user message.
+		// A tool receipt with a call ID is continuation history, never a root.
+		if kind.Str == "additional_tools" || kind.Str == "configuration_update" || isStandaloneResponseInput(item) {
+			desktopContext = true
+			return true
+		}
 		switch item.Get("role").String() {
-		case "user", "developer", "system":
+		case "user":
+			userMessage = true
+		case "developer", "system":
 		default:
 			ok = false
 			return false
 		}
-		kind := item.Get("type")
 		ok = !kind.Exists() || kind.Str == "message"
 		return ok
 	})
-	return ok
+	return ok && (!desktopContext || userMessage)
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requesttiming"
+	coderws "github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
@@ -293,7 +294,7 @@ func prepareOpenAIWSHTTPBridgeSessionBody(account *Account, payload []byte, pres
 	}
 	delete(body, "type")
 	delete(body, "generate")
-	if !preservePrevious {
+	if !preservePrevious && !account.UsesCPRUserRouting() {
 		delete(body, "previous_response_id")
 	}
 	deleteOpenAIResponsesNoneReasoningEffortFromObject(account, body)
@@ -876,6 +877,15 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 
 		respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, openAIWSHTTPBridgeErrorBodyLimitBytes))
 		_ = resp.Body.Close()
+		if readErr == nil && cprSessionLimit(account, resp.StatusCode, respBody) {
+			message := sanitizeUpstreamErrorMessage(extractUpstreamErrorMessage(respBody))
+			clientError := buildOpenAIWSHTTPBridgeErrorEvent(resp.StatusCode, message, respBody)
+			if writeErr := writeClientMessage(clientError); writeErr != nil {
+				return nil, writeErr
+			}
+			markOpenAIWSClientVisibleFailure(c, "error", clientError)
+			return nil, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, extractUpstreamErrorCode(respBody), nil)
+		}
 		if !markOpenAICyberPolicyEvent(c, respBody, resp.StatusCode, nil) {
 			MarkOpenAIUpstreamSafetyEvent(c, resp.StatusCode, respBody, resp.Header.Get("x-request-id"))
 		}
@@ -927,7 +937,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 		}
 		clientError := buildOpenAIWSHTTPBridgeErrorEvent(resp.StatusCode, upstreamMsg)
 		_, _, safeOwnerLimit := OpenAIUpstreamRecoveryRateLimit(resp.StatusCode, respBody)
-		if preserveAgentHistory || safeOwnerLimit {
+		if preserveAgentHistory || safeOwnerLimit || (account.UsesCPRUserRouting() && resp.StatusCode == http.StatusBadRequest) {
 			clientError = buildOpenAIWSHTTPBridgeErrorEvent(resp.StatusCode, upstreamMsg, respBody)
 		}
 		if writeErr := writeClientMessage(clientError); writeErr == nil {

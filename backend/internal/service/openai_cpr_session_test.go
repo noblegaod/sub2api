@@ -132,6 +132,9 @@ func TestOpenAICPRDoesNotReplayResetOrProtocolError(t *testing.T) {
 	}{
 		{"reset", 0, ""},
 		{"session_required", http.StatusBadRequest, "session_id_required"},
+		{"busy", http.StatusServiceUnavailable, "session_busy"},
+		{"quota", http.StatusTooManyRequests, "session_quota_exhausted"},
+		{"history", http.StatusBadRequest, "session_history_unavailable"},
 		{"unavailable", http.StatusServiceUnavailable, "upstream_error"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -151,7 +154,7 @@ func TestOpenAICPRDoesNotReplayResetOrProtocolError(t *testing.T) {
 			_, err := svc.Forward(c.Request.Context(), c, account, body)
 			require.Error(t, err)
 			require.Len(t, upstream.requests, 1, "forward: %v", err)
-			if test.status == http.StatusBadRequest {
+			if test.code != "" && test.code != "upstream_error" {
 				require.Equal(t, test.status, rec.Code)
 				require.Contains(t, rec.Body.String(), test.code)
 			}

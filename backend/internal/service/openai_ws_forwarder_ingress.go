@@ -691,6 +691,10 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 	// a later bridge/ctx_pool account retry.
 	ingressReader := openAIWSGetIngressReader(c, clientConn)
 	ingressReader.setWaitFrameMode(false)
+	cprRelay := account.UsesCPRUserRouting()
+	if recovery := openAIAgentRecoveryFromContext(ctx); cprRelay && recovery != nil && recovery.omittedHistory {
+		return NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, CPRHistoryUnavailable, nil)
+	}
 	forceHTTPBridge := account.Platform == PlatformGrok ||
 		(s.pluginManager != nil && s.pluginManager.ShouldRouteOpenAIOAuth(account))
 	fallbackHTTPBridgeReason := ""
@@ -1518,6 +1522,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			}
 			if contextWindowBoundary.Changed {
 				if contextWindowBoundary.PreviousResponseIDRemoved {
+					if cprRelay {
+						return NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, CPRHistoryUnavailable, nil)
+					}
 					responsesLite := isOpenAIResponsesLiteWebSocketPayload(boundaryPayload)
 					if compatBody, compatChanged, compatErr := normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(s.cfg, boundaryPayload, account, responsesLite); compatErr != nil {
 						return NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "invalid websocket request payload", compatErr)
@@ -1599,7 +1606,8 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				cancelLookup()
 				plaintextStored = lookupErr == nil && owner == account.ID
 			}
-			needsBridgeReplay := !smartStateful && !agentRecovery.storedContinuation(currentBridgePayload.clientPayloadRaw) &&
+			// CPR 验证并续接原响应，不用本地历史拼接新的首轮请求。
+			needsBridgeReplay := !cprRelay && !smartStateful && !agentRecovery.storedContinuation(currentBridgePayload.clientPayloadRaw) &&
 				!plaintextStored && (currentBridgePayload.previousResponseID != "" ||
 				(toolOutputCoverage.HasFunctionCallOutput && !toolOutputCoverage.ContextCoversAllCallIDs))
 			if needsBridgeReplay && historyLost {
@@ -1611,8 +1619,8 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			// Typed agent history is checked by the immutable recovery gate at the actual HTTP write.
 			// Its producer can differ from this socket's previous warm-up response.
 			managedHistory := agentRecovery != nil && len(openAIAgentRecoveryItemDigests(currentBridgePayload.clientPayloadRaw)) > 0
-			if parent := currentBridgePayload.previousResponseID; parent != "" && !managedHistory {
-				resolvedInConnection := parent == bridgeLastResponseID && bridgeReplayInputExists && len(bridgeReplayInput) > 0
+			if parent := currentBridgePayload.previousResponseID; parent != "" && (!managedHistory || cprRelay) {
+				resolvedInConnection := parent == bridgeLastResponseID && (cprRelay || (bridgeReplayInputExists && len(bridgeReplayInput) > 0))
 				resolvedBoundAPIKey := turn == 1 &&
 					account != nil &&
 					account.IsOpenAIApiKey() &&
@@ -1623,6 +1631,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 						return getErr == nil && boundAccountID == account.ID
 					}()
 				if !resolvedInConnection && !resolvedBoundAPIKey && (account == nil || account.Platform != PlatformGrok) {
+					if cprRelay {
+						return NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, CPRHistoryUnavailable, nil)
+					}
 					return NewOpenAIWSClientCloseError(
 						coderws.StatusPolicyViolation,
 						"previous_response_id cannot be resolved on this connection; resend full input without previous_response_id",
@@ -1775,7 +1786,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				hooks.AfterTurn(turn, observedResult, bridgeErr)
 			}
 			if bridgeErr != nil {
-				if smartStrict {
+				if smartStrict || cprRelay {
 					return bridgeErr
 				}
 				var failoverErr *UpstreamFailoverError
@@ -2860,7 +2871,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		if !isOpenAIWSIngressPreviousResponseNotFound(relayErr) {
 			return false
 		}
-		if turnPrevRecoveryTried || !s.openAIWSIngressPreviousResponseRecoveryEnabled() || !replayInputComplete {
+		if cprRelay || turnPrevRecoveryTried || !s.openAIWSIngressPreviousResponseRecoveryEnabled() || !replayInputComplete {
 			return false
 		}
 		// 携带 function_call_output 的请求不能丢弃 previous_response_id：
@@ -3149,7 +3160,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		replayHasFunctionCallOutput := currentTurnReplayInputExists &&
 			openAIWSRawItemsHasFunctionCallOutput(currentTurnReplayInput)
 		hasFunctionCallOutput = hasFunctionCallOutput || replayHasFunctionCallOutput
-		if !smartStrict && storeDisabled && turn > 1 && currentPreviousResponseID != "" && !s.wsNodeOwnerEnabled() {
+		if !cprRelay && !smartStrict && storeDisabled && turn > 1 && currentPreviousResponseID != "" && !s.wsNodeOwnerEnabled() {
 			shouldKeepPreviousResponseID := false
 			strictReason := ""
 			var strictErr error
@@ -3343,7 +3354,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 					hasReplayToolContext := hasFCOutput &&
 						currentTurnReplayInputExists &&
 						openAIWSRawItemsHaveToolCallContextForOutputs(currentTurnReplayInput)
-					if OpenAIWSAgentRecoveryCanRetry(ctx) && !turnPrevRecoveryTried && currentTurnReplayInputComplete && currentPreviousResponseID != "" && (!hasFCOutput || hasReplayToolContext) {
+					if !cprRelay && OpenAIWSAgentRecoveryCanRetry(ctx) && !turnPrevRecoveryTried && currentTurnReplayInputComplete && currentPreviousResponseID != "" && (!hasFCOutput || hasReplayToolContext) {
 						updatedPayload, removed, dropErr := dropPreviousResponseIDFromRawPayload(currentPayload)
 						if dropErr != nil || !removed {
 							reason := "not_removed"
@@ -3450,7 +3461,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			)
 		}
 
-		allowPrevResponseRecovery := !turnPrevRecoveryTried &&
+		allowPrevResponseRecovery := !cprRelay && !turnPrevRecoveryTried &&
 			s.openAIWSIngressPreviousResponseRecoveryEnabled() &&
 			currentPreviousResponseID != "" &&
 			currentTurnReplayInputComplete &&

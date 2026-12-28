@@ -3,6 +3,7 @@
     <div class="min-w-0 space-y-3 text-gray-800 dark:text-gray-100">
       <SmartOpsPageHeader :title="m('title')" :description="m('description')">
         <template #actions>
+          <CPRLinkDialog :auto-open="route?.query?.connect === 'cpr'" @linked="showLinked" />
           <button class="btn btn-secondary" @click="dialogs?.edit()">{{ m('settings') }}</button>
           <button class="btn btn-secondary" :disabled="busy" @click="refresh(true)">{{ m('refresh') }}</button>
           <button class="btn" :class="automatic ? 'btn-primary' : 'btn-secondary'" :aria-pressed="automatic" @click="automatic = !automatic">{{ m('auto') }}</button>
@@ -129,6 +130,7 @@
                   <p class="muted mt-2">{{ m('recent') }} {{ date(a.last_used) }}</p>
                 </td>
                 <td class="whitespace-nowrap">
+                  <a v-if="a.cpr_source" class="link mb-2 block" :href="'https://codex.qidiandev.cn/accounts?cpr_account_id=' + encodeURIComponent(a.cpr_source)" target="_blank" rel="noopener">{{ m('linkOpen') }} ↗</a>
                   <RouterLink class="link block" :to="{ path: '/admin/accounts', query: { monitor_edit: a.id } }">{{ m('editAccount') }}</RouterLink>
                   <RouterLink class="link my-2 block" :to="{ path: '/admin/accounts', query: { monitor_test: a.id } }">{{ m('testAccount') }}</RouterLink>
                   <RouterLink class="link mb-2 block" :to="{ path: '/admin/user-sessions', query: { account_id: a.id } }">{{ t('admin.userSessions.title') }}</RouterLink>
@@ -190,6 +192,7 @@ import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader
 import AccountLifecycleDetailModal from '@/components/account/AccountLifecycleDetailModal.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import AccountQualityHistory from '@/components/account/AccountQualityHistory.vue'
+import CPRLinkDialog from '@/components/account/CPRLinkDialog.vue'
 import AccountMonitorDialogs from '@/components/account/AccountMonitorDialogs.vue'
 import AccountMonitorActivity from '@/components/account/AccountMonitorActivity.vue'
 import AccountMonitorQuota from '@/components/account/AccountMonitorQuota.vue'
@@ -326,6 +329,11 @@ function reset() {
   desc.value = false
   query.value = plan.value = status.value = grade.value = ''
   group.value = 0
+}
+function showLinked(id: number) {
+  reset()
+  query.value = '#' + id
+  void refresh(true)
 }
 const pages = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize)))
 const rows = computed(() => sorted.value.slice((page.value - 1) * pageSize, page.value * pageSize))

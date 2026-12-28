@@ -1211,6 +1211,9 @@ func (s *OpenAIGatewayService) handleErrorResponsePassthrough(
 	}
 	MarkResponseCommitted(c)
 	body := s.redactAgentIdentitySensitiveBody(ctx, account, responseBody)
+	if cprSessionLimit(account, resp.StatusCode, body) {
+		return writeCPRSessionLimit(c, resp.StatusCode, body)
+	}
 	if writeDeepSeekInputContentRejection(c, account, resp, body, writeChatCompletionsError) {
 		return fmt.Errorf("deepseek input content rejected")
 	}

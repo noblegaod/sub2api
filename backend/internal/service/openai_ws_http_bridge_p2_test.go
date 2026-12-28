@@ -156,6 +156,7 @@ func TestOpenAIWSHTTPBridgeRejectsUnresolvedPreviousResponseID(t *testing.T) {
 				}
 				c, _ := gin.CreateTestContext(httptest.NewRecorder())
 				c.Request = r.Clone(r.Context())
+				c.Set("api_key", &APIKey{ID: 7, UserID: 42})
 				proxyErr := svc.ProxyResponsesWebSocketFromClient(r.Context(), c, conn, account, "sk-test", firstMessage, nil)
 				var closeErr *OpenAIWSClientCloseError
 				if errors.As(proxyErr, &closeErr) {
@@ -186,5 +187,19 @@ func TestOpenAIWSHTTPBridgeRejectsUnresolvedPreviousResponseID(t *testing.T) {
 		posts, status = runTurn1(`{"type":"response.create","model":"gpt-6.1-sol","previous_response_id":"resp_bound","input":[{"role":"user","content":"delta"}]}`)
 		require.Equal(t, coderws.StatusNormalClosure, status)
 		require.Equal(t, 1, posts)
+		require.False(t, gjson.GetBytes(upstream.bodies[0], "previous_response_id").Exists())
+
+		account.Credentials["base_url"] = "https://cpr.example.test/v1"
+		account.Extra[OpenAICPRSessionHeadersKey] = true
+		account.Extra[OpenAICPRUserRoutingKey] = true
+		upstream.responses = append(upstream.responses, &http.Response{
+			StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"text/event-stream"}},
+			Body: io.NopCloser(strings.NewReader("data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_cpr_next\",\"output\":[]}}\n\n")),
+		})
+		posts, status = runTurn1(`{"type":"response.create","model":"gpt-6.1-sol","previous_response_id":"resp_bound","input":[{"role":"user","content":"delta"}]}`)
+		require.Equal(t, coderws.StatusNormalClosure, status)
+		require.Equal(t, 2, posts)
+		require.Equal(t, "resp_bound", gjson.GetBytes(upstream.bodies[1], "previous_response_id").String())
+		require.Equal(t, 1, len(gjson.GetBytes(upstream.bodies[1], "input").Array()))
 	})
 }

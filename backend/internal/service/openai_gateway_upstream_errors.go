@@ -752,6 +752,9 @@ func (s *OpenAIGatewayService) handleErrorResponse(
 ) (*OpenAIForwardResult, error) {
 	body := s.readUpstreamErrorBody(resp)
 	body = s.redactAgentIdentitySensitiveBody(ctx, account, body)
+	if cprSessionLimit(account, resp.StatusCode, body) {
+		return nil, writeCPRSessionLimit(c, resp.StatusCode, body)
+	}
 	if writeDeepSeekInputContentRejection(c, account, resp, body, writeChatCompletionsError) {
 		return nil, fmt.Errorf("deepseek input content rejected")
 	}

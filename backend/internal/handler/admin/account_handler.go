@@ -1124,6 +1124,27 @@ func (h *AccountHandler) CheckMixedChannel(c *gin.Context) {
 	response.Success(c, gin.H{"has_risk": false})
 }
 
+// ConnectCPR 预览或确认 CPR 专用入口关联
+func (h *AccountHandler) ConnectCPR(c *gin.Context) {
+	ctx := c.Request.Context()
+	if _, observer := service.ObserverGroupIDs(ctx); observer || adminaccess.RestrictedFromContext(ctx) != nil {
+		response.Forbidden(c, "CPR 接入需要完整管理员权限")
+		return
+	}
+	var in service.CPRLinkInput
+	if c.ShouldBindJSON(&in) != nil {
+		response.BadRequest(c, "请检查接入码与分组。")
+		return
+	}
+	out, err := service.ConnectCPR(ctx, h.cfg, h.adminService, in)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	response.Success(c, out)
+}
+
 // Create handles creating a new account
 // POST /api/v1/admin/accounts
 func (h *AccountHandler) Create(c *gin.Context) {

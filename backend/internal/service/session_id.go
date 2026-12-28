@@ -15,6 +15,7 @@ import (
 
 const OpenAICPRSessionHeadersKey = "openai_cpr_session_headers"
 const OpenAICPRUserRoutingKey = "openai_cpr_user_routing"
+const CPRHistoryUnavailable = "无法确认原会话归属，请切回原会话；如已失效，请新建空白对话。"
 
 func (a *Account) isCPRChannel() bool {
 	return a != nil && a.Platform == PlatformOpenAI && a.Type == AccountTypeAPIKey &&
@@ -23,6 +24,29 @@ func (a *Account) isCPRChannel() bool {
 
 func (a *Account) UsesCPRUserRouting() bool {
 	return a.isCPRChannel() && a.Extra[OpenAICPRUserRoutingKey] == true
+}
+
+// 只识别 CPR 定义的状态和错误码组合，避免普通上游错误进入会话提示。
+func cprSessionLimit(account *Account, status int, body []byte) bool {
+	if !account.UsesCPRUserRouting() {
+		return false
+	}
+	switch gjson.GetBytes(body, "error.code").String() {
+	case "session_busy", "session_lookup_unavailable":
+		return status == http.StatusServiceUnavailable
+	case "session_quota_exhausted":
+		return status == http.StatusTooManyRequests
+	default:
+		return false
+	}
+}
+
+func writeCPRSessionLimit(c *gin.Context, status int, body []byte) error {
+	message := sanitizeUpstreamErrorMessage(extractUpstreamErrorMessage(body))
+	setOpsUpstreamError(c, status, message, "")
+	MarkResponseCommitted(c)
+	writeOpenAIUpstreamClientError(c, status, body, message)
+	return fmt.Errorf("CPR session: %s", extractUpstreamErrorCode(body))
 }
 
 // CPR 以连字符形式识别会话和线程。只转发明确的逻辑标识，不能把

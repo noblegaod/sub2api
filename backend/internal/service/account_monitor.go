@@ -63,6 +63,7 @@ type MonitorActivity struct {
 
 type MonitorAccount struct {
 	Activity    *MonitorActivity                `json:"activity,omitempty"`
+	CPRSource   string                          `json:"cpr_source,omitempty"`
 	CPRQuota    string                          `json:"cpr_quota,omitempty"`
 	QuotaAt     *time.Time                      `json:"quota_at,omitempty"`
 	Reset5h     *time.Time                      `json:"reset_5h,omitempty"`
@@ -235,6 +236,9 @@ func (s *AccountMonitorService) readCPRQuotas(ctx context.Context, channels []*A
 	var wg sync.WaitGroup
 	for _, a := range channels {
 		row := rows[a.ID]
+		if isInternalCPRBaseURL(a.GetOpenAIBaseURL()) {
+			row.CPRSource = a.GetExtraString("cpr_source_account_id")
+		}
 		row.Used5h, row.Used7d, row.CPRQuota = nil, nil, "unsupported"
 		if !isInternalCPRBaseURL(a.GetOpenAIBaseURL()) || a.validateInternalCPR(s.settings.cfg) != nil || a.GetOpenAIApiKey() == "" {
 			continue

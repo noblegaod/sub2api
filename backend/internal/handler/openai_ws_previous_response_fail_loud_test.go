@@ -19,6 +19,14 @@ import (
 )
 
 func TestOpenAIResponsesWebSocket_FirstFrameStickyMissFailsLoudlyWithPreviousResponseNotFound(t *testing.T) {
+	testOpenAIWSMissingOwner(t, false)
+}
+
+func TestOpenAICPRMissingOwnerDoesNotRequestClientReplay(t *testing.T) {
+	testOpenAIWSMissingOwner(t, true)
+}
+
+func testOpenAIWSMissingOwner(t *testing.T, cpr bool) {
 	gin.SetMode(gin.TestMode)
 
 	var upstreamHits atomic.Int32
@@ -50,6 +58,11 @@ func TestOpenAIResponsesWebSocket_FirstFrameStickyMissFailsLoudlyWithPreviousRes
 		},
 	}
 
+	if cpr {
+		accounts[0].Extra[service.OpenAICPRSessionHeadersKey] = true
+		accounts[0].Extra[service.OpenAICPRUserRoutingKey] = true
+		accounts[0].Extra["openai_apikey_responses_websockets_v2_mode"] = service.OpenAIWSIngressModeHTTPBridge
+	}
 	cfg := &config.Config{}
 	cfg.RunMode = config.RunModeSimple
 	cfg.Default.RateMultiplier = 1
@@ -141,7 +154,12 @@ func TestOpenAIResponsesWebSocket_FirstFrameStickyMissFailsLoudlyWithPreviousRes
 	require.Equal(t, coderws.MessageText, msgType)
 	require.Equal(t, "error", gjson.GetBytes(rawEvent, "type").String())
 	require.Equal(t, "invalid_request_error", gjson.GetBytes(rawEvent, "error.type").String())
-	require.Equal(t, "previous_response_not_found", gjson.GetBytes(rawEvent, "error.code").String())
+	if cpr {
+		require.Equal(t, "session_history_unverified", gjson.GetBytes(rawEvent, "error.code").String())
+		require.Contains(t, gjson.GetBytes(rawEvent, "error.message").String(), "新建空白对话")
+	} else {
+		require.Equal(t, "previous_response_not_found", gjson.GetBytes(rawEvent, "error.code").String())
+	}
 
 	readCloseCtx, cancelReadClose := context.WithTimeout(context.Background(), 3*time.Second)
 	_, _, closeReadErr := clientConn.Read(readCloseCtx)
@@ -150,7 +168,11 @@ func TestOpenAIResponsesWebSocket_FirstFrameStickyMissFailsLoudlyWithPreviousRes
 	var closeErr coderws.CloseError
 	require.ErrorAs(t, closeReadErr, &closeErr)
 	require.Equal(t, coderws.StatusPolicyViolation, closeErr.Code)
-	require.Equal(t, "previous_response_not_found", closeErr.Reason)
+	if cpr {
+		require.Equal(t, service.CPRHistoryUnavailable, closeErr.Reason)
+	} else {
+		require.Equal(t, "previous_response_not_found", closeErr.Reason)
+	}
 
 	select {
 	case <-handlerDone:

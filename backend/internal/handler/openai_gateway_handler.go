@@ -974,7 +974,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		}
 		if !owned && !mustDiscardUnownedPointer {
 			reqLog.Warn("openai.request_validation_failed", zap.String("reason", "previous_response_owner_mismatch"))
-			h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "previous_response_id is not available for this user")
+			h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "previous_response_id is not available for this user. "+service.CPRHistoryUnavailable)
 			return
 		}
 	}
@@ -1208,7 +1208,16 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		reqLog.Info("openai.encrypted_history_409_omitted", zap.Bool("context_loss", true))
 		return nil
 	}
-	if requestPlatform == service.PlatformOpenAI {
+	var cprOwner int64
+	if requestPlatform == service.PlatformOpenAI && previousResponseID != "" {
+		owner, err := h.gatewayService.CPRResponseOwner(c.Request.Context(), apiKey.GroupID, previousResponseID)
+		if err != nil {
+			h.errorResponse(c, http.StatusServiceUnavailable, "api_error", "原会话归属暂时无法查询，请稍后在原会话重试；持续失败请联系管理员。")
+			return
+		}
+		cprOwner = owner
+	}
+	if requestPlatform == service.PlatformOpenAI && cprOwner == 0 {
 		next, clean, changed, rebuildErr := h.gatewayService.PrepareOpenAI409ReadableContinuation(c.Request.Context(), c, body, sessionHash, forwardModel)
 		if rebuildErr != nil {
 			h.handleOpenAIAgentRecoveryError(c, rebuildErr, streamStarted)
@@ -1274,7 +1283,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			requestPlatform,
 		)
 		if err != nil {
-			if !omittedEncryptedHistory && !upstreamAttempted && !streamStarted && !c.Writer.Written() && requestPlatform == service.PlatformOpenAI {
+			if cprOwner == 0 && !omittedEncryptedHistory && !upstreamAttempted && !streamStarted && !c.Writer.Written() && requestPlatform == service.PlatformOpenAI {
 				if next, clean, changed, rebuildErr := h.gatewayService.TryRebuildOpenAI409History(c.Request.Context(), c, body, sessionHash, forwardModel, err); rebuildErr != nil {
 					err = rebuildErr
 				} else if changed {
@@ -1385,6 +1394,12 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			zap.Float64("load_skew", scheduleDecision.LoadSkew),
 		)
 		account := selection.Account
+		if (cprOwner != 0 && (account.ID != cprOwner || !account.UsesCPRUserRouting())) ||
+			(account.UsesCPRUserRouting() && (omittedEncryptedHistory || (previousResponseID != "" && !scheduleDecision.StickyPreviousHit))) {
+			releaseCompositePoolSelection(selection)
+			h.handleStreamingAwareErrorWithCode(c, http.StatusBadRequest, "invalid_request_error", "session_history_unverified", service.CPRHistoryUnavailable, streamStarted, false)
+			return
+		}
 		// The selection snapshot may have changed since image preflight. Never
 		// switch the frozen body back to the original or send it via passthrough.
 		if historyReservationFloor > 0 && !account.AllowsResponsesHistoryImageRewrite() {
@@ -4073,13 +4088,24 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	)
 	ctx = h.gatewayService.WithOpenAIWSAgentRecovery(ctx, c, firstMessage, sessionHash, wsForwardModel)
 	ctx = service.WithOpenAIGuardianParentAffinity(ctx, c, firstMessage, reqModel)
-	if next, clean, changed, rebuildErr := h.gatewayService.PrepareOpenAI409ReadableContinuation(ctx, c, firstMessage, sessionHash, wsForwardModel); rebuildErr != nil {
-		h.handleOpenAIWSAgentRecoveryError(ctx, wsConn, rebuildErr, c)
-		return
-	} else if changed {
-		ctx, firstMessage, previousResponseID = next, clean, ""
-		ctx = service.ResetOpenAIWSReadableProviderSession(ctx, c)
-		c.Request = c.Request.WithContext(ctx)
+	var cprOwner int64
+	if requestPlatform == service.PlatformOpenAI && previousResponseID != "" {
+		owner, err := h.gatewayService.CPRResponseOwner(ctx, apiKey.GroupID, previousResponseID)
+		if err != nil {
+			closeOpenAIClientWS(wsConn, coderws.StatusTryAgainLater, "原会话归属暂时无法查询，请稍后重试或联系管理员。")
+			return
+		}
+		cprOwner = owner
+	}
+	if cprOwner == 0 {
+		if next, clean, changed, rebuildErr := h.gatewayService.PrepareOpenAI409ReadableContinuation(ctx, c, firstMessage, sessionHash, wsForwardModel); rebuildErr != nil {
+			h.handleOpenAIWSAgentRecoveryError(ctx, wsConn, rebuildErr, c)
+			return
+		} else if changed {
+			ctx, firstMessage, previousResponseID = next, clean, ""
+			ctx = service.ResetOpenAIWSReadableProviderSession(ctx, c)
+			c.Request = c.Request.WithContext(ctx)
+		}
 	}
 	maxAccountSwitches := h.maxAccountSwitches
 	switchCount := 0
@@ -4234,7 +4260,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			)
 		}
 		if err != nil {
-			if !initialDispatchStarted && requestPlatform == service.PlatformOpenAI &&
+			if cprOwner == 0 && !initialDispatchStarted && requestPlatform == service.PlatformOpenAI &&
 				switchCount < maxAccountSwitches && service.OpenAIWSInitialOwnerCanRebuild(err) {
 				next, clean, changed, rebuildErr := h.gatewayService.RebuildOpenAIWSUnsentTurn(ctx, c, wsAttemptMessage, sessionHash, wsForwardModel)
 				if rebuildErr != nil {
@@ -4334,6 +4360,12 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				}
 				continue
 			}
+		}
+		if (cprOwner != 0 && (account.ID != cprOwner || !account.UsesCPRUserRouting())) ||
+			(strictPreviousResponseAffinity && !scheduleDecision.StickyPreviousHit && account.UsesCPRUserRouting()) {
+			releaseCompositePoolSelection(selection)
+			writeCPRHistoryWSError(ctx, wsConn)
+			return
 		}
 		if strictPreviousResponseAffinity && !scheduleDecision.StickyPreviousHit {
 			if selection.ReleaseFunc != nil {
@@ -5018,6 +5050,10 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				// This is an explicitly unsent CURRENT frame returned by the
 				// transport, never the connection's warmup or a failed generation.
 				releaseTurnSlots()
+				if account.UsesCPRUserRouting() {
+					writeCPRHistoryWSError(ctx, wsConn)
+					return
+				}
 				if switchCount >= maxAccountSwitches || !service.OpenAIWSIngressCanFailover(ctx, c) {
 					if h.handleOpenAIWSAgentRecoveryError(ctx, wsConn, err, c) {
 						return
@@ -6213,6 +6249,17 @@ func writeContentModerationWSError(ctx context.Context, conn *coderws.Conn, deci
 	writeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	_ = service.WriteCapturedWSClient(writeCtx, conn, coderws.MessageText, payload)
+}
+
+func writeCPRHistoryWSError(ctx context.Context, conn *coderws.Conn) {
+	writeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	payload, _ := json.Marshal(gin.H{
+		"type": "error", "status": http.StatusBadRequest,
+		"error": gin.H{"type": "invalid_request_error", "code": "session_history_unverified", "message": service.CPRHistoryUnavailable},
+	})
+	_ = conn.Write(writeCtx, coderws.MessageText, payload)
+	closeOpenAIClientWS(conn, coderws.StatusPolicyViolation, service.CPRHistoryUnavailable)
 }
 
 // writePreviousResponseNotFoundWSError sends an error frame telling the client

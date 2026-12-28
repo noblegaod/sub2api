@@ -26,6 +26,7 @@ export interface MonitorRule {
 
 export interface MonitorAccount {
   activity?: { sessions: number | null; rpm: number }
+  cpr_source?: string
   cpr_quota?: 'ok' | 'pool' | 'empty' | 'missing' | 'unavailable' | 'stale' | 'unsupported'
   quota_at?: string
   reset_5h?: string
@@ -161,4 +162,25 @@ export async function getMonitorHistory(id: number) {
 }
 export async function getMonitorReport(days_ago: number) {
   return (await apiClient.get<MonitorReport>(monitorBase + '/report', { params: { days_ago } })).data
+}
+
+export interface CPRLink {
+  account_id: string
+  name: string
+  group: string
+  key_id: string
+  concurrency: number
+  channel_id: number
+  channel_name: string
+  current_concurrency: number
+  group_ids: number[]
+  mappings: number
+  needs_sync: boolean
+  status: string
+  schedulable: boolean
+}
+
+export async function connectCPR(input: { code: string; apply: boolean; existing_id: number; group_ids: number[]; sync_concurrency: boolean }): Promise<CPRLink> {
+  const { data } = await apiClient.post<CPRLink>('/admin/accounts/cpr-link',input)
+  return data
 }

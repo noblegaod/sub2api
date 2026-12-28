@@ -684,6 +684,8 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 		}
 		return 0, nil, "", nil
 	}
+	// CPR 暂时限流或过载时保留归属，允许稍后在原会话重试。
+	keepOnTransient = keepOnTransient || account.UsesCPRUserRouting()
 	if apiKeyAccountScopeRestricted(ctx) && !s.openAIAccountMatchesRequestGroup(ctx, account, groupID) {
 		return 0, nil, "", nil
 	}

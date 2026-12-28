@@ -36,12 +36,17 @@ type SessionDispatch struct {
 	Outcome string `json:"outcome"`
 }
 
+func sessionTurnRef(userID int64, sid string) string {
+	if sid == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(strconv.FormatInt(userID, 10) + ":" + sid))
+	return hex.EncodeToString(sum[:])
+}
+
 func NewSessionTurn(key *APIKey, sid, model, endpoint, ip, agent, transport string, start time.Time) SessionTurn {
 	t := SessionTurn{ID: uuid.NewString(), Start: start, User: key.UserID, Key: key.ID, Group: key.GroupID, Model: model, Endpoint: endpoint, IP: ip, Transport: transport, Outcome: "incomplete"}
-	if sid != "" {
-		sum := sha256.Sum256([]byte(strconv.FormatInt(t.User, 10) + ":" + sid))
-		t.Ref = hex.EncodeToString(sum[:])
-	}
+	t.Ref = sessionTurnRef(key.UserID, sid)
 	if len(t.Model) > 256 {
 		t.Model = ""
 	}

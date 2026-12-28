@@ -2,11 +2,25 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
+
+// A rejected attempt is never evidence that a CPR channel owns a conversation.
+func (r *usageLogRepository) CPRSessionOwner(ctx context.Context, user, group int64, ref string) (int64, error) {
+	var owner int64
+	err := r.db.QueryRowContext(ctx, `SELECT account_id FROM user_session_turns
+ WHERE user_id=$1 AND session_ref=$2 AND group_id=$3 AND cpr AND outcome='success' AND account_id IS NOT NULL
+ ORDER BY started_at DESC, id DESC LIMIT 1`, user, ref, group).Scan(&owner)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return owner, err
+}
 
 func (r *usageLogRepository) SaveSessionTurn(ctx context.Context, t service.SessionTurn) error {
 	data, err := json.Marshal(t.Dispatches)

@@ -44,4 +44,22 @@ func TestSessionMonitorUsageAndRoutes(t *testing.T) {
 	require.Equal(t, 2.0, rows[0].Cost+rows[1].Cost)
 	require.NotNil(t, rows[0].Route)
 	require.Equal(t, "demo", rows[0].Route.Account)
+	group := int64(5)
+	turn.Group = &group
+	turn.ID = uuid.NewString()
+	turn.UsageRef = ""
+	require.NoError(t, w.SaveSessionTurn(ctx, turn))
+	turn.ID = uuid.NewString()
+	turn.Start = now.Add(time.Second)
+	turn.Account = acc.ID + 1
+	turn.Outcome = "rejected"
+	require.NoError(t, w.SaveSessionTurn(ctx, turn))
+	owner, err := w.CPRSessionOwner(ctx, user.ID, group, turn.Ref)
+	require.NoError(t, err)
+	require.Equal(t, acc.ID, owner)
+	for _, other := range [][2]int64{{user.ID + 1, group}, {user.ID, group + 1}} {
+		owner, err = w.CPRSessionOwner(ctx, other[0], other[1], turn.Ref)
+		require.NoError(t, err)
+		require.Zero(t, owner)
+	}
 }

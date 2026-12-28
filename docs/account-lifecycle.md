@@ -10,6 +10,18 @@
 
 移植来源：ZluxYao/sub2api-z 的 main-z 分支，账号生命周期 `711df4d6`、403 错误分类 `f5a73874`。按本仓库的权限、刷新流程和数据模型适配。
 
+## CPR 智能会话分组切换
+
+对只含旧版和智能两个 CPR 入口的分组，可在 `gateway.cpr_session_rollouts` 配置切换规则。编号是本站的分组和账号 ID，两个入口必须已授权给该组；新入口在 CPR 中启用智能会话，建档窗口与 CPR 保持一致。其他分组不配置。
+
+```yaml
+gateway:
+  cpr_session_rollouts:
+    - {group_id: 5, legacy_account_id: 10, smart_account_id: 20, creation_minutes: 10}
+```
+
+Responses HTTP 和 WebSocket 首帧先沿用已验证的响应归属。没有响应指针时，按用户、分组和会话查最近成功渠道，拒绝或超时不改变归属。无记录时只让时间窗口内的新 UUIDv7 独立首轮走智能入口，其余走旧入口。现有授权、模型限制和容量检查仍生效。不要在存量会话完成前移除原入口。
+
 ## 智能运维 → 账号检测
 
 管理员打开 `/admin/account-monitor` 查看当前 OpenAI 主账号。参考 ZluxYao/sub2api-z 的 `main-z`（`b49cec5e`，v0.2.32-z.14），移植检测状态时间线和 503 过载分类。看板复用本站质量运维规则和任务调度器。迁移 442 新增监控表，不改变原始日志和检测样本的保留期限。

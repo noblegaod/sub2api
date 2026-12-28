@@ -1384,7 +1384,15 @@ type UpstreamRequestCompressionRule struct {
 	Encoding string `mapstructure:"encoding"`
 }
 
+type CPRSessionRollout struct {
+	GroupID         int64 `mapstructure:"group_id"`
+	LegacyAccountID int64 `mapstructure:"legacy_account_id"`
+	SmartAccountID  int64 `mapstructure:"smart_account_id"`
+	CreationMinutes int   `mapstructure:"creation_minutes"`
+}
+
 type GatewayConfig struct {
+	CPRSessionRollouts []CPRSessionRollout `mapstructure:"cpr_session_rollouts"`
 	// DisableEncryptedAgentOwnerBinding permits completed opaque agent history
 	// on another normally eligible native Responses account. Delivery fences,
 	// response pointers, authorization and no-replay protections still apply.
@@ -4103,6 +4111,13 @@ func (c *Config) Validate() error {
 	}
 	if c.Gateway.OpenAIResponseHeaderTimeout < 0 {
 		return fmt.Errorf("gateway.openai_response_header_timeout must be non-negative")
+	}
+	rolloutGroups := make(map[int64]bool)
+	for _, r := range c.Gateway.CPRSessionRollouts {
+		if r.GroupID <= 0 || rolloutGroups[r.GroupID] || r.LegacyAccountID <= 0 || r.SmartAccountID <= 0 || r.LegacyAccountID == r.SmartAccountID || r.CreationMinutes < 1 || r.CreationMinutes > 1440 {
+			return fmt.Errorf("gateway.cpr_session_rollouts requires unique groups, distinct positive account IDs and a 1-1440 minute window")
+		}
+		rolloutGroups[r.GroupID] = true
 	}
 	if c.Gateway.GrokResponseHeaderTimeout < 0 || c.Gateway.GrokResponseHeaderTimeout > 1800 {
 		return fmt.Errorf("gateway.grok_response_header_timeout must be between 0-1800 seconds")

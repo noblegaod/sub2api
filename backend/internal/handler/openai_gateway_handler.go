@@ -1217,6 +1217,15 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		}
 		cprOwner = owner
 	}
+	if requestPlatform == service.PlatformOpenAI {
+		routed, routeErr := h.gatewayService.WithCPRSessionRoute(c.Request.Context(), c, apiKey, sessionHashBody, previousResponseID)
+		if routeErr != nil {
+			reqLog.Warn("openai.cpr_session_route_failed", zap.Error(routeErr))
+			h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "api_error", "原会话渠道暂不可用，请稍后重试。", streamStarted)
+			return
+		}
+		c.Request = c.Request.WithContext(routed)
+	}
 	if requestPlatform == service.PlatformOpenAI && cprOwner == 0 {
 		next, clean, changed, rebuildErr := h.gatewayService.PrepareOpenAI409ReadableContinuation(c.Request.Context(), c, body, sessionHash, forwardModel)
 		if rebuildErr != nil {
@@ -4096,6 +4105,15 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			return
 		}
 		cprOwner = owner
+	}
+	if requestPlatform == service.PlatformOpenAI {
+		routed, routeErr := h.gatewayService.WithCPRSessionRoute(ctx, c, apiKey, firstMessage, previousResponseID)
+		if routeErr != nil {
+			reqLog.Warn("openai.cpr_session_route_failed", zap.Error(routeErr))
+			closeOpenAIClientWS(wsConn, coderws.StatusTryAgainLater, "原会话渠道暂不可用，请稍后重试。")
+			return
+		}
+		ctx = routed
 	}
 	if cprOwner == 0 {
 		if next, clean, changed, rebuildErr := h.gatewayService.PrepareOpenAI409ReadableContinuation(ctx, c, firstMessage, sessionHash, wsForwardModel); rebuildErr != nil {

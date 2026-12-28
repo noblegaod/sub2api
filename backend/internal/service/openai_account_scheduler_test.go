@@ -2459,6 +2459,14 @@ func TestOpenAICPRVerifiedResponseOwnerSurvivesSessionScheduling(t *testing.T) {
 	require.Equal(t, account.ID, selection.Account.ID)
 	require.True(t, decision.StickySessionHit)
 	require.True(t, decision.StickyPreviousHit)
+	// 旧的 CPR 渠道可能开启了透传，带上一个响应的请求仍须通过原生归属检查。
+	account.Extra["openai_passthrough"] = true
+	body := []byte(`{"model":"gpt-5.1","previous_response_id":"resp_cpr","input":"next"}`)
+	require.NoError(t, svc.checkOpenAIAgentRecoveryDispatch(ctx, c, &account, body))
+	require.False(t, openAI409UsesNativeAPIKey(context.Background(), &account))
+	other := account
+	other.ID++
+	require.Error(t, svc.checkOpenAIAgentRecoveryDispatch(ctx, c, &other, body))
 }
 
 func TestOpenAIGatewayService_SelectAccountWithScheduler_SessionSticky(t *testing.T) {

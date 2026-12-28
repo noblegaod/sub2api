@@ -762,8 +762,10 @@ func prepareOpenAI409OAuthReplay(ctx context.Context, c *gin.Context, body map[s
 // validation still runs before sending.
 func openAI409UsesNativeAPIKey(ctx context.Context, account *Account) bool {
 	r := openAIAgentRecoveryFromContext(ctx)
+	// 已验证的 CPR 响应指针走原生 Responses，在实际发送前复检渠道和原始指针。
 	return r != nil && account != nil && account.IsOpenAIApiKey() &&
-		(r.omittedHistory || (r.ownerBindingRequired() && r.owner.accountID == account.ID))
+		(r.omittedHistory || (r.ownerBindingRequired() && r.owner.accountID == account.ID) ||
+			(r.previousResponseID != "" && account.UsesCPRUserRouting()))
 }
 
 func openAIRecoveryWireRefusal(ctx context.Context, stage string, details ...zap.Field) error {

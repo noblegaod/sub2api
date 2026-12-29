@@ -1144,8 +1144,17 @@ readLoop:
 				return nil, wrapOpenAIWSFallback(fallbackReason, errors.New(errMsg))
 			}
 			statusCode := openAIWSErrorHTTPStatusFromRaw(errCodeRaw, errTypeRaw)
-			setOpsUpstreamError(c, statusCode, errMsg, "")
 			contextRejected := IsUpstreamContextRejection(statusCode, message)
+			// Output is committed: keep the capacity failure visible without replaying the turn.
+			if reqStream && wroteDownstream && !contextRejected && isOpenAIUpstreamCapacityShedEvent(message) {
+				errMsg = s.recordOpenAIStreamUpstreamError(c, account, false, lease.HandshakeHeader("x-request-id"), "ws_error", message, errMsg)
+				if !clientDisconnected {
+					writeOpenAICompactSSEFailureWithCode(c, http.StatusServiceUnavailable, openAICapacityShedRetryableClientCode, errMsg)
+					MarkResponseCommitted(c)
+				}
+				return nil, fmt.Errorf("openai ws error event: %s", errMsg)
+			}
+			setOpsUpstreamError(c, statusCode, errMsg, "")
 			if contextRejected {
 				statusCode = http.StatusBadRequest
 			}

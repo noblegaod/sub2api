@@ -899,7 +899,11 @@ func (s *OpenAIGatewayService) handleChatBufferedStreamingResponse(
 	}
 
 	if finalResponse == nil {
-		writeChatCompletionsError(c, http.StatusBadGateway, "api_error", "Upstream stream ended without a terminal response event")
+		message := "Upstream stream ended without a terminal response event"
+		if c.Request == nil || c.Request.Context().Err() == nil {
+			message = s.recordOpenAIStreamUpstreamError(c, account, false, requestID, "request_error", nil, message)
+		}
+		writeChatCompletionsError(c, http.StatusBadGateway, "api_error", message)
 		return nil, fmt.Errorf("upstream stream ended without terminal event")
 	}
 	observer := upstreamResponseModelObserverFromContext(c)

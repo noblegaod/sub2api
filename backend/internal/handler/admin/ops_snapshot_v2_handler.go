@@ -24,6 +24,7 @@ type opsDashboardSnapshotV2Response struct {
 }
 
 type opsDashboardSnapshotV2CacheKey struct {
+	IncludePool  bool                 `json:"include_pool"`
 	StartTime    string               `json:"start_time"`
 	EndTime      string               `json:"end_time"`
 	Platform     string               `json:"platform"`
@@ -67,6 +68,7 @@ func (h *OpsHandler) GetDashboardSnapshotV2(c *gin.Context) {
 	bucketSeconds := pickThroughputBucketSeconds(endTime.Sub(startTime))
 
 	keyRaw, _ := json.Marshal(opsDashboardSnapshotV2CacheKey{
+		IncludePool:  service.CanViewProcessPool(c.Request.Context()),
 		StartTime:    startTime.UTC().Format(time.RFC3339),
 		EndTime:      endTime.UTC().Format(time.RFC3339),
 		Platform:     filter.Platform,

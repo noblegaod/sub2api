@@ -72,6 +72,7 @@ func (e *openAIWSDialError) Unwrap() error {
 }
 
 type openAIWSAcquireRequest struct {
+	backgroundFill  bool
 	timezoneBinding *requestTimezoneBinding
 	timezoneMode    string
 	// Private experiment connections must never serve a different client scope.
@@ -300,8 +301,9 @@ func (l *openAIWSConnLease) Release() {
 }
 
 type openAIWSConn struct {
-	id string
-	ws openAIWSClientConn
+	fillUse atomic.Pointer[openAIWSFillUse]
+	id      string
+	ws      openAIWSClientConn
 
 	handshakeHeaders       http.Header
 	agentRecoveryHeaders   http.Header
@@ -578,6 +580,9 @@ func (c *openAIWSConn) closeWith(force bool) {
 	}
 	c.closeOnce.Do(func() {
 		close(c.closedCh)
+		if use := c.fillUse.Load(); use != nil {
+			use.close()
+		}
 		if c.ws != nil {
 			if forceCloser, ok := c.ws.(openAIWSForceCloser); ok && force {
 				_ = forceCloser.CloseNow()
@@ -624,7 +629,7 @@ func (c *openAIWSConn) writeJSON(value any, writeCtx context.Context) error {
 	if writeCtx == nil {
 		writeCtx = context.Background()
 	}
-	if err := c.ws.WriteJSON(writeCtx, value); err != nil {
+	if err := c.writeObserved(writeCtx, value); err != nil {
 		return err
 	}
 	if !c.responseCreateSent {
@@ -1136,7 +1141,8 @@ type openAIWSAcquireQueueWait struct {
 	total   time.Duration
 }
 
-func (p *openAIWSConnPool) Acquire(ctx context.Context, req openAIWSAcquireRequest) (*openAIWSConnLease, error) {
+func (p *openAIWSConnPool) Acquire(ctx context.Context, req openAIWSAcquireRequest) (lease *openAIWSConnLease, err error) {
+	defer func() { processOpenAIWSPool.checkout(lease, err, lease.QueueWaitDuration()) }()
 	if ctx != nil {
 		req.timezoneBinding, _ = ctx.Value(requestTimezoneEgressKey{}).(*requestTimezoneBinding)
 	}
@@ -1153,8 +1159,6 @@ func (p *openAIWSConnPool) Acquire(ctx context.Context, req openAIWSAcquireReque
 		requestcapture.FromContext(ctx).BindAccount(req.Account.ID)
 	}
 	queueWait := &openAIWSAcquireQueueWait{}
-	var lease *openAIWSConnLease
-	var err error
 	for {
 		lease, err = p.acquire(ctx, cloneOpenAIWSAcquireRequest(req), 0, queueWait)
 		if lease != nil && queueWait.rewoken {
@@ -2022,6 +2026,7 @@ func (p *openAIWSConnPool) targetConnCountLocked(ap *openAIWSAccountPool, maxCon
 }
 
 func (p *openAIWSConnPool) prewarmConns(accountID int64, req openAIWSAcquireRequest, total int, generations ...uint64) {
+	req.backgroundFill = true
 	generation := uint64(0)
 	if len(generations) > 0 {
 		generation = generations[0]
@@ -2086,6 +2091,7 @@ func (p *openAIWSConnPool) prewarmConns(accountID int64, req openAIWSAcquireRequ
 				conn.close()
 				continue
 			}
+			conn.observeFillAdmission(&processOpenAIWSPool)
 			ap.conns[conn.id] = conn
 			ap.prewarmFails = 0
 			ap.prewarmFailAt = time.Time{}
@@ -2144,6 +2150,7 @@ func (p *openAIWSConnPool) prewarmConns(accountID int64, req openAIWSAcquireRequ
 				conn.close()
 				return
 			}
+			conn.observeFillAdmission(&processOpenAIWSPool)
 			ap.conns[conn.id] = conn
 			ap.prewarmFails = 0
 			ap.prewarmFailAt = time.Time{}
@@ -2302,7 +2309,9 @@ func (p *openAIWSConnPool) dialConn(ctx context.Context, req openAIWSAcquireRequ
 		accountIDForCapture = req.Account.ID
 	}
 	finishCapture := captureOpenAIWSHandshake(ctx, accountIDForCapture, req.WSURL)
+	started := time.Now()
 	conn, status, handshakeHeaders, err := p.clientDialer.Dial(ctx, req.WSURL, headers, req.ProxyURL)
+	processOpenAIWSPool.dial(req.backgroundFill, err == nil && conn != nil, time.Since(started))
 	captureErr := err
 	if captureErr == nil && conn == nil {
 		captureErr = errors.New("openai ws dialer returned nil connection")

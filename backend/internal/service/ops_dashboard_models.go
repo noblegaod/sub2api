@@ -44,6 +44,8 @@ type OpsOutputTPS struct {
 }
 
 type OpsDashboardOverview struct {
+	WSPool *OpenAIWSPoolObservationSnapshot `json:"ws_pool,omitempty"`
+
 	StartTime time.Time `json:"start_time"`
 	EndTime   time.Time `json:"end_time"`
 	Platform  string    `json:"platform"`

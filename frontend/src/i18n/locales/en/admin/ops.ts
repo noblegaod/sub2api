@@ -1,5 +1,27 @@
 export default {
     ops: {
+      wsPool: {
+        title: 'OpenAI WebSocket pool',
+        unavailable: 'No WebSocket pool data.',
+        scope: 'Totals for this process reset on restart. Dashboard filters do not apply.',
+        utilization: 'Background use',
+        unused: 'Closed unused',
+        reuse: 'Foreground reuse',
+        admitted: 'Added in background',
+        pending: 'Awaiting first use',
+        failed: 'Acquisitions failed',
+        canceled: 'Acquisitions canceled',
+        ratesHint: 'A successful business write counts as use. Both background rates exclude pending connections. Reuse covers delivered foreground leases.',
+        latency: 'Latency (ms)',
+        stage: 'Stage',
+        samples: 'Samples',
+        foreground_dial_success: 'Foreground handshake · success',
+        foreground_dial_failure: 'Foreground handshake · failure',
+        background_dial_success: 'Background handshake · success',
+        background_dial_failure: 'Background handshake · failure',
+        foreground_queue: 'Foreground queue',
+        latencyHint: 'Percentiles show bucket upper bounds. > marks overflow. Queue times include zero waits for delivered leases and exclude failures and cancellations.',
+      },
       balanceError: {
         user: 'Insufficient user balance',
         userHint: 'The local user balance does not meet the request requirement. Top up this user’s balance before retrying.',

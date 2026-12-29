@@ -39,6 +39,8 @@
         @exit-fullscreen="exitFullscreen"
       />
 
+      <OpsWSPoolMetrics v-if="opsEnabled && overview?.ws_pool" :pool="overview.ws_pool" :user-id="auth.user?.id" />
+
       <!-- Row: Concurrency + Throughput -->
       <div v-if="opsEnabled && !(loading && !hasLoadedOnce)" class="grid grid-cols-1 gap-6 lg:grid-cols-4">
         <div class="lg:col-span-1 min-h-[360px]">
@@ -161,6 +163,8 @@ import {
   type OpsMetricThresholds
 } from '@/api/admin/ops'
 import { useAdminSettingsStore, useAppStore } from '@/stores'
+import { useAuthStore } from '@/stores/auth'
+import OpsWSPoolMetrics from './components/OpsWSPoolMetrics.vue'
 import OpsDashboardHeader from './components/OpsDashboardHeader.vue'
 import OpsDashboardSkeleton from './components/OpsDashboardSkeleton.vue'
 import OpsConcurrencyCard from './components/OpsConcurrencyCard.vue'
@@ -352,6 +356,7 @@ const syncQueryToRoute = useDebounceFn(async () => {
   }
 }, 250)
 
+const auth = useAuthStore()
 const overview = ref<OpsDashboardOverview | null>(null)
 const metricThresholds = ref<OpsMetricThresholds | null>(null)
 

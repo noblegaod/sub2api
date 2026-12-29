@@ -32,7 +32,26 @@ export type OpsUpstreamErrorEvent = {
   reported_headers?: Record<string, string>
 }
 
+export interface OpsWSPoolHistogram {
+  count: number
+  bounds_ms: number[]
+  buckets: number[]
+}
+
+export interface OpsWSPoolSnapshot {
+  fill: { admitted: number; used: number; unused_closed: number; pending: number }
+  foreground: { delivered: number; reused: number; failed: number; canceled: number }
+  latency_ms: {
+    foreground_dial_success: OpsWSPoolHistogram
+    foreground_dial_failure: OpsWSPoolHistogram
+    background_dial_success: OpsWSPoolHistogram
+    background_dial_failure: OpsWSPoolHistogram
+    foreground_queue: OpsWSPoolHistogram
+  }
+}
+
 export interface OpsDashboardOverview {
+  ws_pool?: OpsWSPoolSnapshot
   start_time: string
   end_time: string
   platform: string

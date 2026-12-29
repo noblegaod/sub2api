@@ -10,6 +10,12 @@ import (
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
 
+// CanViewProcessPool also partitions cached dashboard snapshots: these
+// counters describe the whole process, not a tenant or observer group.
+func CanViewProcessPool(ctx context.Context) bool {
+	return monitorScope(ctx) == nil
+}
+
 func (s *OpsService) GetDashboardOverview(ctx context.Context, filter *OpsDashboardFilter) (*OpsDashboardOverview, error) {
 	if err := s.RequireMonitoringEnabled(ctx); err != nil {
 		return nil, err
@@ -67,6 +73,10 @@ func (s *OpsService) GetDashboardOverview(ctx context.Context, filter *OpsDashbo
 
 	overview.HealthScore = computeDashboardHealthScore(time.Now().UTC(), overview)
 
+	if CanViewProcessPool(ctx) {
+		pool := processOpenAIWSPool.snapshot()
+		overview.WSPool = &pool
+	}
 	return overview, nil
 }
 

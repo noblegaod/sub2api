@@ -23,6 +23,9 @@
 | 查账号为什么被停调 | 智能运维 → 质量运维 / 账号生命周期 | 查单轮样本、连续异常、冷却、恢复、每日产出、到期归档、同邮箱历史及指定账号的模型和端点分布。 |
 | 处理授权异常 | 智能运维 → 凭证运营 | 查看授权状态与重登任务；已移交给 CPR 的授权应在 CPR 侧维护，避免两端同时刷新。 |
 | 复盘渠道成本 | 智能运维 → 渠道配置 / 利润运维 | 上游池和共享并发、供应商余额、采购成本、渠道收入、分组倍率及用量折扣。 |
+| 检查 WebSocket 连接质量 | 运维监控 → OpenAI WebSocket 连接池 | 展开查看前台连接复用、后台预热利用、获取失败与取消次数，以及握手和排队耗时分位数。 |
+
+账号管理和账号检测共用[近 10 分钟健康分](docs/account-lifecycle.md#请求健康分与连接池)。高失败率冷却是可选保护，默认关闭；CPR 渠道只展示该项评分，不由该规则停调。
 
 ## 快速开始
 
@@ -142,6 +145,8 @@ go -C backend build -tags embed -o sub2api ./cmd/server
 3. **升级前**：备份数据库、配置和持久化目录，核对 [SQL 迁移](backend/migrations)；`sub2api -check-migrations` 用于只读核对。镜像或二进制回退不会自动撤销数据库变化。多节点部署请先核对 [会话归属](docs/multi-host-session-owner.md)。
 
 ## 来源与许可
+
+WebSocket 连接池观测、账号健康分和流式错误归因参考 [zuchengchen/sub2api · main-czc](https://github.com/zuchengchen/sub2api/tree/5b976b4a228634d4e903b0fbe89bc8fe378d4568)，按本站调度、权限与日志模型适配。`reference/zuchengchen-main-czc` 保存原版代码供对比，部署请使用 `production` 或本仓库发行标签。
 
 本版本由 [noblegaod](https://github.com/noblegaod/sub2api) 独立维护，合入 [ranxi2001/sub2api](https://github.com/ranxi2001/sub2api) 的生产分支，并按兼容性移植 [Wei-Shaw/sub2api](https://github.com/Wei-Shaw/sub2api) 的更新。账号生命周期与检测参考 [ZluxYao/sub2api-z](https://github.com/ZluxYao/sub2api-z)，移植范围见 [账号运维文档](docs/account-lifecycle.md)。
 

@@ -1,115 +1,93 @@
 <div align="center">
 
-<img src="assets/logo-icon.png" alt="Sub2API Logo" width="128" />
+<img src="assets/logo.svg" alt="Sub2API" width="86" />
 
-# Sub2API1
+# Sub2API · noblegaod
 
-[![Go](https://img.shields.io/badge/Go-1.27.4-00ADD8.svg)](https://golang.org/)
-[![Vue](https://img.shields.io/badge/Vue-3.4+-4FC08D.svg)](https://vuejs.org/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15+-336791.svg)](https://www.postgresql.org/)
-[![Redis](https://img.shields.io/badge/Redis-7+-DC382D.svg)](https://redis.io/)
-[![Docker](https://img.shields.io/badge/Docker-Ready-2496ED.svg)](https://www.docker.com/)
+**统一接入模型、管理订阅和额度，追踪每次请求实际使用的账号。**
 
-**tosky.io 维护的 Sub2API 独立分支**
-
-围绕智能运维、团队协作、用户体验、白标分站与多节点运行持续维护，按需同步上游并独立发布生产版本。
-
-[平台](https://tosky.io/) · [使用文档](https://tosky.io/docs/) · [版本下载](https://github.com/ranxi2001/sub2api/releases) · [问题反馈](https://github.com/ranxi2001/sub2api/issues)
-
-[维护方向](#本仓库的维护方向) · [快速开始](#快速开始) · [核心功能](#核心功能) · [贡献与协作](#贡献与协作)
-
-中文 | [English](README_EN.md) | [日本語](README_JA.md)
+[版本下载](https://github.com/noblegaod/sub2api/releases) · [部署说明](deploy/README.md) · [账号与会话](docs/account-lifecycle.md) · [CPR](https://github.com/noblegaod/codex-proxy-rs) · [协议与计费](README_CN.md) · [English](README_EN.md) · [日本語](README_JA.md)
 
 </div>
 
-> 可选的[公开资料出口](README_PUBLIC_TRANSIT_CN.md)提供模型价格、分组倍率、缓存命中和可用性快照。
+本仓库以 `production` 为主分支。Sub2API 负责用户、团队、API Key、分组、订阅、计费与调度。可以直连上游账号，也可以把 OpenAI 请求送到独立的 **Codex Proxy RS（CPR）**，由 CPR 选择实际账号并维护会话绑定。两种接入方式可以并存。
 
-## 项目概述
+## 从哪里开始
 
-Sub2API 是一个 AI API 网关平台，统一管理上游账号、模型接入、API Key、请求调度和用量计费。本 fork 在网关能力之上，持续完善管理员日常运维、团队协作、客户自助服务和多站点运营。
-
-## 本仓库的维护方向
-
-本仓库是 `ranxi2001/sub2api` 的独立生产 fork，基于 [Wei-Shaw/sub2api](https://github.com/Wei-Shaw/sub2api) 按需同步。应用功能和独立发布以 `production` 分支为准，重点维护以下方向：
-
-
-| 方向                     | 持续维护的能力                                                                                                                                                                                                                                                                                                                          |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **智能运维**             | 将账号质量检测、性能监控、模型隔离、失败处置与恢复记录集中到日常运维流程；AI 运维结合分组、模型、时间窗和错误证据提供诊断建议，支持受控审批、动作记录与应急备用策略。[质量运维](docs/account-quality-operations.md) · [性能监控](docs/account-performance-monitor.md) · [AI 运维](docs/ai-ops-codex.md)                               |
-| **团队协作**             | 团队工作台提供成员与邀请、拥有者／管理员／成员权限、共享钱包、团队 API Key、成员配额上限、用量归因和账单，支持团队统一管理接入与消费。入口：用户侧「团队协作」，管理员「智能运维 → 团队分站」。                                                                                                                                        |
-| **UI 与客户体验**        | 持续整理客户工作台和管理后台的导航、表格、筛选与详情，完善接入向导、API Key 管理、模型广场、充值账单和自助排障；维护主题、深浅色、移动端布局、加载与失败重试状态。[接入教程](docs/新人入门-使用Sub2API.md)                                                                                                                              |
-| **白标分站**             | 支持分站申请与审核、自有品牌与域名、域名所有权验证、渠道与进货／售价倍率、客户与收益账本；主站统一收款并登记差价结算。入口：用户侧「白标分站」，管理员「智能运维 → 团队分站」。域名验证后仍需配置解析与 HTTPS，登记结算不会自动打款。                                                                                                  |
-| **负载均衡与多节点运维** | 「智能运维 → 负载均衡」汇总本站节点版本、资源、在途请求、网络与数据库／Redis 状态；接入独立执行器后支持节点排空、恢复接流量和正式产物滚动升级。外部负载均衡需使用`/readyz`，升级前检查数据库兼容性；持续维护多节点会话归属与部署验证。[多机部署与验收](deploy/traffic/README.md) · [会话归属与边界](docs/multi-host-session-owner.md) |
-| **错误记录与可观测性**   | 管理端按账号、分组、模型、客户端／上游状态和错误原因聚合记录，关联用量与告警；用户端提供错误详情、请求关联 ID、脱敏诊断摘要与工单入口。区分上游失败、本站拒绝、客户端取消和流内错误，保留未知状态；错误记录数不直接当作请求失败率。[错误报表与告警](docs/ops-alert-error-report.md)                                                     |
-| **渠道、定价与媒体管理** | 维护多平台账号与模型路由、模型广场展示、成本与客户售价、缓存和服务档位计费，以及图片／视频账号、分组与价卡管理。[媒体生成](docs/media-generation.md) · [UltraFast 计费](docs/openai-ultrafast-billing.md)                                                                                                                              |
-
-AI 运维默认只读、生产控制默认关闭；诊断服务、部署开关、管理员策略与急停共同约束执行范围。多节点传播、自动执行和恢复效果以对应文档的支持范围及实际验收为准。
-
-同时长期维护以下兼容能力：
-
-- **DeepSeek 与 Codex**：Responses / Chat Completions 转换、工具历史、上下文压缩与 SSE 输出格式兼容；配置模型映射后可通过 API Key 分组切换接入。[操作教程](https://tosky.io/docs/?doc=deepseek-switch-group)
-- **Mihomo 与账号出口**：订阅、动态代理、节点状态，以及从订阅节点或动态代理单条／批量添加静态代理，为账号配置固定业务出口。[操作说明](docs/mihomo-static-node-proxies.md)
-- **Excel / Basispoints**：模型级 BPS 路由、图片中转、结构化输出、工具历史和传输恢复；托管工具回退及加密任务续接按通道支持范围处理。[BPS 配置](docs/excel-bps.md) · [加密任务恢复](docs/openai-agent-continuation.md)
-
-上游更新按提交引入并保留 fork 定制，通过 PR 审查与对应 CI 后合并；不以 upstream tag 覆盖生产历史。安装、镜像和升级使用本仓库的 [Release](https://github.com/ranxi2001/sub2api/releases)，源码合并、正式发布与线上部署分别记录。
-
-## 社区交流群
-
-欢迎正在部署、使用或维护 Sub2API 的朋友加入 QQ 群「中转技术交流」（群号 **1004036018**），交流部署实践、协议兼容、出口代理和功能改进。也欢迎参与问题复现、测试、文档补充和 Pull Request，一起维护这个独立分支。
-
-<table>
-<tr>
-<td align="center" width="50%">
-  <img src="assets/community/qq-relay-tech-group.png" alt="QQ 群：中转技术交流，群号 1004036018" width="71%" />
-  <br />
-  加入 QQ 群「中转技术交流」
-</td>
-<td align="center" width="50%">
-  <img src="assets/community/coffee-reward.png" alt="支付宝和微信赞赏码：如果帮到大家可以打赏咖啡" width="100%" />
-  <br />
-  如果帮到大家可以打赏咖啡！
-</td>
-</tr>
-</table>
-
-二维码长期有效。需要长期留档、报告问题或讨论具体改动时，请使用 [Issues](https://github.com/ranxi2001/sub2api/issues)。
+| 我想做什么 | 后台入口 | 可以看到或执行什么 |
+| --- | --- | --- |
+| 接入一个渠道 | 账号管理 → 添加账号 | OAuth、API Key、CPR 等方式；配置模型、分组、代理、优先级和并发。CPR 可以先建后分组。 |
+| 判断哪些账号可用 | 智能运维 → 账号检测 | 可用并发、排队、5h / 7d 额度、最近 30 轮检测、降智率、首字耗时和 503 溯源。支持排序、单账号配置和批量检测。 |
+| 对照用量与质量 | 账号管理 → 检测视图 | 复用账号列表的额度和性能信息，点击规则或单轮结果查看详情。未采集的额度与 0% 分开显示。 |
+| 查某个人用了哪些账号 | 智能运维 → 用户会话管理 | 用户总览 → 会话列表 → 访问记录；按用户、会话、模型、渠道、实际账号或 IP 排查，关联用量、密钥与风控记录。 |
+| 查账号为什么被停调 | 智能运维 → 质量运维 / 账号生命周期 | 查单轮样本、连续异常、冷却、恢复、每日产出、到期归档、同邮箱历史及指定账号的模型和端点分布。 |
+| 处理授权异常 | 智能运维 → 凭证运营 | 查看授权状态与重登任务；已移交给 CPR 的授权应在 CPR 侧维护，避免两端同时刷新。 |
+| 复盘渠道成本 | 智能运维 → 渠道配置 / 利润运维 | 上游池和共享并发、供应商余额、采购成本、渠道收入、分组倍率及用量折扣。 |
 
 ## 快速开始
 
-新人部署、官方版替换、Excel / BPS 配置和质量运维步骤，请阅读[新人入门文档](docs/新人入门.md)。
+### 下载发行包
 
-账号检测、失败处置和自动恢复，请阅读[质量运维](docs/account-quality-operations.md)；BPS OAuth 登录、工具兼容和 403 恢复配置，请阅读[Excel / BPS 协议](docs/excel-bps.md)。
+在 [Releases](https://github.com/noblegaod/sub2api/releases) 选定版本，下载匹配系统和架构的压缩包，以及同一版本的 `checksums.txt`。预发布版请显式选取标签，不要用 `latest` 代替。解压后按 [部署说明](deploy/README.md) 准备 PostgreSQL、Redis 和持久化数据目录。
 
-账号性能阈值、独立暂停与人工解除见[账号性能监控](docs/account-performance-monitor.md)；分组证据、AI 诊断和受控执行见 [AI 运维](docs/ai-ops-codex.md)。
+### 从源码启动本地开发环境
 
-已经托管账号或完成部署，想在 Codex 中使用？请阅读[新人入门：使用 Sub2API 接入 Codex](docs/新人入门-使用Sub2API.md)，按步骤创建 API Key、配置 Cockpit Tools 并验证调用。
+需要 Git、Docker 和 Compose。以下步骤在新的部署目录执行，不覆盖已有配置：
+
+```bash
+git clone --branch production https://github.com/noblegaod/sub2api.git
+cd sub2api/deploy
+cp .env.example .env
+chmod 600 .env
+mkdir -p data postgres_data redis_data
+```
+
+在 `.env` 中设置独立的 `POSTGRES_PASSWORD`、`JWT_SECRET` 和 `TOTP_ENCRYPTION_KEY`，后两项各用一次 `openssl rand -hex 32` 生成，升级时保留原值。检查端口、数据卷和代理设置，再从本地源码构建：
+
+```bash
+docker compose -f docker-compose.dev.yml up -d --build
+docker compose -f docker-compose.dev.yml ps
+```
+
+已发布容器镜像时，可改用 [本地目录版 Compose](deploy/docker-compose.local.yml)，将 `sub2api` 的镜像固定到已发布的 `ghcr.io/noblegaod/sub2api:<版本号>`。只选择一种部署方式。首次安装后先检查 `/health` 和 `/readyz`，再创建分组、账号和一把测试 Key，验证模型清单及一次小请求。
+
+### CPR 接入与会话续接
+
+```text
+客户端 → Sub2API（用户、Key、分组、模型权限、并发、计费）
+              ├─ 直连上游账号
+              └─ CPR 渠道 → 会话绑定 → 实际上游账号
+```
+
+1. 在 [CPR](https://github.com/noblegaod/codex-proxy-rs) 配置可用账号、路由范围和专用 Client Key。用户路由模式选择 Sub2API 用户。不要填写 CPR 管理密钥。
+2. 在 Sub2API 添加 OpenAI → CPR，填写服务端可达的 Base URL（含 `/v1`）。固定容器地址 `http://codex-proxy-rs:8080/v1` 要求两端网络互通，并满足 [内部地址校验](backend/internal/service/cpr_link.go)。公网使用 HTTPS。
+3. 将渠道绑定到测试组，检查用户 Key 允许的账号、分组和模型有交集。目录检查只能证明模型清单可读；验证推理与历史请使用实际用户 Key。
+4. 需要平滑切换时，在 [智能会话分组配置](docs/account-lifecycle.md#cpr-智能会话分组切换) 中指定旧入口和智能入口。新会话按规则进入智能入口，已验证的响应归属优先。不要提前下线旧渠道。
+
+**如何看懂换号：** 渠道编号是 Sub2API 账号，实际账号来自该请求的 CPR 路由记录。可用 `gateway.cpr_account_labels` 为完整 ID 配置显示名。展开多条路径可对照请求数、最近使用时间与完整 ID；缺少路由记录时不会用当前绑定倒推历史。
+
+- **会话换号**：连续两次成功、时间不重叠的请求使用了不同的已确认账号。**重试换号**：同一请求的连续尝试换了账号。两种事件单独统计，点击标记可定位到具体请求。
+- 只有存在证据时才展示失败状态码。仅看到渠道改变，不能断定被限流或账号失效。输入、缓存和压缩趋势也不等于模型实际记住的内容。
+- 客户端应保留可重放的正常对话历史。`previous_response_id` 依赖原账号、连接或持久化状态，不能保证跨账号可用。不要在切换后盲目重发有副作用的工具操作。
+
+## 网关排障
+
+| 现象 | 优先检查 |
+| --- | --- |
+| `426 openai_websocket_ingress_prefer_http` | 旧版自动模式在仅有 HTTP 账号时会拒绝升级。客户端可改用 `POST /v1/responses` + SSE；本版本自动模式优先原生 WebSocket，无原生候选时可桥接 HTTP/SSE。显式禁用 WebSocket 时仍拒绝升级。 |
+| `503 Service temporarily unavailable` | 先看失败阶段。路由阶段没有选中账号时，核对 Key 的账号白名单、当前组成员、模型映射和调度状态。若上游已收到请求，再查对应渠道的错误和容量。 |
+| `400 session_history_unavailable` | 核对响应 ID、原渠道和历史可用范围。客户端持有完整历史时按协议重建请求；仅有失效指针时需新建会话。 |
+| `429 api_key_queue_timeout` | 检查单把 Key 的在途请求和等待时长，再看用户与账号并发。调整等待上限不会增加上游容量。 |
 
 ## 核心功能
 
-- **多平台接入与模型路由** — 管理 OAuth、API Key 等上游账号，统一接入 OpenAI、Anthropic、Gemini 等协议并配置模型映射。
-- **调度与容量控制** — 粘性会话、账号选择、故障转移、模型隔离，以及用户／账号／API Key 并发、等待队列和速率限制。
-- **智能运维与错误追踪** — 质量检测、性能监控、AI 诊断、错误报表、告警与恢复记录，帮助定位问题并追踪处置结果。
-- **团队与分站** — 团队共享钱包和成员配额，白标品牌、域名、渠道定价与差价结算，按角色和站点控制访问范围。
-- **客户工作台与管理 UI** — 接入引导、API Key、模型广场、用量、账单、工单，配合主题和移动端适配。
-- **多节点管理** — 查看节点健康、版本和依赖状态，配合执行器完成排空、恢复与滚动升级。
-- **精确计费与媒体价卡** — Token、缓存及服务档位计费，图片／视频按张、按秒或按次计价，用量与成本分别记录。
-- **内置支付系统** — EasyPay 易支付、支付宝官方、微信官方与 Stripe，支持用户自助充值（[配置指南](docs/PAYMENT_CN.md)）。
-- **USDT / USDC 支付** — 内置 BEpusdt 引擎，支持钱包管理、故障补扫、多网络充值与订阅购买，保留外接网关和幂等入账（[配置指南](docs/BEPUSDT_PAYMENT.md)）。
-- **外部系统集成** — 支持 iframe 嵌入外部系统，扩展管理后台。
-
-### OpenAI API Key 的 UltraFast 档位计费
-
-账号新增/编辑页提供默认关闭的 **UltraFast 档位计费** 开关。开启后，按该账号所有有价 token 模型的上游响应 `service_tier` 结算；`ultrafast` 使用标准单价×6，包含缓存读写，再应用有效账号/分组倍率。响应未返回档位时按请求档位回退，该开关不强制上游加速。
-
-客户端明确请求 `ultrafast` 且最终仍按该档位结算时，关闭此开关也按6倍收费。开关控制是否采用上游响应升档，不豁免客户端请求的 UltraFast 价格。配置字段、响应降档、长上下文和计费范围见 [UltraFast 账号计费说明](docs/openai-ultrafast-billing.md)。
-
-### Anthropic API Key 客户端模拟与计费
-
-创建或编辑 Anthropic API Key 账号时, 可开启 "模拟 Claude Code 客户端", 为要求 Claude Code 客户端的上游补齐缺失的请求头, system 身份句和会话信息. 原有 system 指令及缓存断点会保留, count_tokens 仅补请求头. 此选项与 "抹除 Claude Code 身份" 互斥, 同时存储为开启时以抹除身份为准. 身份句可能影响模型自述.
-
-管理员可单独选择 "按模型估算扣除身份句 token". 默认关闭, 按上游用量正常计费. 开启后, 仅在网关实际补入身份句时估算扣除约 14-24 个输入或缓存 token, 不修改返回客户端的 usage. 型号别名, 上游分词器和混合缓存会影响估算准确度; 需要按上游原始用量结算时, 保持此开关关闭.
-
-对应账号 extra 配置为 `anthropic_mimic_claude_code` 和 `anthropic_mimic_claude_code_deduct_tokens`, 均默认 `false`. 关闭模拟或开启抹除身份时, 页面同时清除估算扣减设置.
+| 模块 | 功能与文档 |
+| --- | --- |
+| 模型与协议 | OpenAI Responses、Chat Completions、Anthropic、Gemini 及其他兼容平台；模型映射、复合渠道、优先调度、WebSocket / HTTP 桥接、工具历史与压缩。[Excel / BPS](docs/excel-bps.md) · [上下文恢复](docs/openai-agent-continuation.md) |
+| 账号与质量 | 生命周期、账号检测、状态探针、质量规则、调度保护、批量操作、供应商与日报。观察规则和会触发调度操作的规则需分别配置。[质量运维](docs/account-quality-operations.md) · [性能阈值](docs/account-performance-monitor.md) · [凭证运营](docs/account-token-guard.md) |
+| 用量与账务 | Token、缓存、服务档位、图片和视频计费，订阅与余额、API Key 配额变动、折扣快照、供应商结算。[媒体生成](docs/media-generation.md) · [支付接入](docs/PAYMENT_CN.md) · [BEpusdt](docs/BEPUSDT_PAYMENT.md) |
+| 团队与站点 | 团队成员与共享钱包、配额、分站品牌与域名、分组授权与加价、佣金账本、供应商门户、客户工单和内置 WebUI。 |
+| 运行与审计 | 请求日志、IP 风控、内容审查、错误告警、受控 AI 运维、代理出口、负载均衡与节点排空。[错误报表](docs/ops-alert-error-report.md) · [AI 运维](docs/ai-ops-codex.md) · [多机部署](deploy/traffic/README.md) |
 
 ### 首次初始化管理员
 
@@ -146,150 +124,27 @@ gateway:
 - OAuth / Setup Token 保留真实配额窗口；Ollama Cloud、国产供应商和 OpenCode Go 的已识别专用配额逻辑，以及池模式、自定义错误策略和显式临时停调规则，仍按原有优先级处理。
 - 管理端测试 API Key 时，不再用透传的 ChatGPT 429 重置时间更新 Key 的调度状态。升级不会自动清理此前已写入的长冷却；核实状态后可使用管理端恢复功能处理。
 
-## 技术栈
+## 开发与发布
 
-
-| 组件         | 技术                                                                            |
-| ------------ | ------------------------------------------------------------------------------- |
-| 后端         | Go 1.27.5, Gin, Ent                                                             |
-| 前端         | Vue 3.4+, Vite 5+, TailwindCSS                                                  |
-| 数据库       | PostgreSQL 15+                                                                  |
-| 缓存/队列    | Redis 6.0+                                                                      |
-| API 协议     | OpenAI Responses / Chat Completions、Anthropic Messages、Gemini、SSE、WebSocket |
-| 调度与可靠性 | 粘性会话、并发控制、限流、故障转移、模型隔离与冷却                              |
-| 观测与运维   | 结构化日志、请求分段耗时、健康检查、Mihomo 出口与 systemd                       |
-| 交付与质量   | Docker Compose、GitHub Actions、Go 单元测试、前端类型检查与构建                 |
-
-## 贡献与协作
-
-欢迎围绕智能运维、团队与分站、UI 与客户体验、负载均衡、错误记录、协议兼容和支付计费提交改进。高质量贡献应尽量保持边界清晰，并在 PR 中说明请求路径、状态变化、兼容性影响和验证证据。
-
-开始前请阅读 [贡献指南](CONTRIBUTING.md)：包含最小复现、日志脱敏、开发环境、验证命令和 PR 流程。[提交 Issue](https://github.com/ranxi2001/sub2api/issues/new/choose) 时可选择 Bug、功能建议、文档或使用问题表单；提交 PR 时按模板填写行为变化和实际验证结果。
-
-建议按以下方式提交：
-
-- **协议与网关**：补充请求/响应样例，覆盖流式终止、工具调用、重试和上游错误映射。
-- **调度与账号**：说明候选筛选、粘性状态、并发占用、冷却窗口和故障转移行为，避免改变幂等语义。
-- **后台与配置**：同步前后端类型、默认值、权限边界和迁移兼容性。
-- **运维与部署**：提供离线或 mock 验证，不在 PR 中写入 Token、ticket、代理凭据或生产配置。
-- **验证与审查**：列出实际运行的测试、构建或脚本检查；未运行的检查不要标记为通过。
-
-感谢向本 fork 提交并合入 PR 的贡献者。以下名单截至 **2026-12-24**，按本仓库 **1,143 个已合并 PR** 的作者统计，共 **53 位**；按已合并 PR 数量降序排列，同数时按 GitHub 用户名排序（忽略大小写）。头像提示包含对应数量，后续贡献以 [GitHub 已合并 PR](https://github.com/ranxi2001/sub2api/pulls?q=is%3Apr+is%3Amerged) 为准。
-
-<p>
-  <a href="https://github.com/ranxi2001"><img src="https://avatars.githubusercontent.com/u/77790009?v=4" width="56" height="56" alt="Onefly" title="ranxi2001 · 805 个已合并 PR" /></a>
-  <a href="https://github.com/akihitohyh"><img src="https://avatars.githubusercontent.com/u/79531840?v=4" width="56" height="56" alt="akihitohyh" title="akihitohyh · 90 个已合并 PR" /></a>
-  <a href="https://github.com/seanshigit"><img src="https://avatars.githubusercontent.com/u/275431760?v=4" width="56" height="56" alt="seanshigit" title="seanshigit · 39 个已合并 PR" /></a>
-  <a href="https://github.com/ambi-vip"><img src="https://avatars.githubusercontent.com/u/46626203?v=4" width="56" height="56" alt="ambi-vip" title="ambi-vip · 24 个已合并 PR" /></a>
-  <a href="https://github.com/blackdm666"><img src="https://avatars.githubusercontent.com/u/67053678?v=4" width="56" height="56" alt="老黑" title="blackdm666 · 24 个已合并 PR" /></a>
-  <a href="https://github.com/Yukino-Akane"><img src="https://avatars.githubusercontent.com/u/264339178?v=4" width="56" height="56" alt="Yukino-Akane" title="Yukino-Akane · 16 个已合并 PR" /></a>
-  <a href="https://github.com/Keegan920"><img src="https://avatars.githubusercontent.com/u/142722862?v=4" width="56" height="56" alt="Keegan920" title="Keegan920 · 13 个已合并 PR" /></a>
-  <a href="https://github.com/QQQHHHDDD"><img src="https://avatars.githubusercontent.com/u/51820811?v=4" width="56" height="56" alt="QQQHHHDDD" title="QQQHHHDDD · 11 个已合并 PR" /></a>
-  <a href="https://github.com/shirosoralumie648"><img src="https://avatars.githubusercontent.com/u/92046446?v=4" width="56" height="56" alt="shirosoralumie648" title="shirosoralumie648 · 10 个已合并 PR" /></a>
-  <a href="https://github.com/akayedi"><img src="https://avatars.githubusercontent.com/u/90334896?v=4" width="56" height="56" alt="akayedi" title="akayedi · 9 个已合并 PR" /></a>
-  <a href="https://github.com/ArnonEnbar"><img src="https://avatars.githubusercontent.com/u/283584785?v=4" width="56" height="56" alt="ArnonEnbar" title="ArnonEnbar · 9 个已合并 PR" /></a>
-  <a href="https://github.com/Entropy-Enthalpy"><img src="https://avatars.githubusercontent.com/u/55441397?v=4" width="56" height="56" alt="Entropy-Enthalpy" title="Entropy-Enthalpy · 7 个已合并 PR" /></a>
-  <a href="https://github.com/psyche314"><img src="https://avatars.githubusercontent.com/u/180074435?v=4" width="56" height="56" alt="psyche314" title="psyche314 · 7 个已合并 PR" /></a>
-  <a href="https://github.com/spake404"><img src="https://avatars.githubusercontent.com/u/123435269?v=4" width="56" height="56" alt="spake404" title="spake404 · 7 个已合并 PR" /></a>
-  <a href="https://github.com/danvilig"><img src="https://avatars.githubusercontent.com/u/230506945?v=4" width="56" height="56" alt="danvilig" title="danvilig · 6 个已合并 PR" /></a>
-  <a href="https://github.com/Cd1s"><img src="https://avatars.githubusercontent.com/u/135119404?v=4" width="56" height="56" alt="Cd1s" title="Cd1s · 4 个已合并 PR" /></a>
-  <a href="https://github.com/loserzero-7"><img src="https://avatars.githubusercontent.com/u/177290228?v=4" width="56" height="56" alt="loserzero-7" title="loserzero-7 · 4 个已合并 PR" /></a>
-  <a href="https://github.com/luotao21"><img src="https://avatars.githubusercontent.com/u/26992062?v=4" width="56" height="56" alt="luotao21" title="luotao21 · 4 个已合并 PR" /></a>
-  <a href="https://github.com/ZASENJC"><img src="https://avatars.githubusercontent.com/u/65362072?v=4" width="56" height="56" alt="ZASENJC" title="ZASENJC · 4 个已合并 PR" /></a>
-  <a href="https://github.com/289989142"><img src="https://avatars.githubusercontent.com/u/63082228?v=4" width="56" height="56" alt="289989142" title="289989142 · 3 个已合并 PR" /></a>
-  <a href="https://github.com/AI8888-SHOP"><img src="https://avatars.githubusercontent.com/u/297756662?v=4" width="56" height="56" alt="AI8888-SHOP" title="AI8888-SHOP · 3 个已合并 PR" /></a>
-  <a href="https://github.com/damian2848"><img src="https://avatars.githubusercontent.com/u/55676325?v=4" width="56" height="56" alt="damian2848" title="damian2848 · 3 个已合并 PR" /></a>
-  <a href="https://github.com/Roins-hub"><img src="https://avatars.githubusercontent.com/u/205754028?v=4" width="56" height="56" alt="Roins-hub" title="Roins-hub · 3 个已合并 PR" /></a>
-  <a href="https://github.com/zhang2580384"><img src="https://avatars.githubusercontent.com/u/214616591?v=4" width="56" height="56" alt="zhang2580384" title="zhang2580384 · 3 个已合并 PR" /></a>
-  <a href="https://github.com/EdmundMad0309"><img src="https://avatars.githubusercontent.com/u/122854730?v=4" width="56" height="56" alt="EdmundMad0309" title="EdmundMad0309 · 2 个已合并 PR" /></a>
-  <a href="https://github.com/hugo666-code"><img src="https://avatars.githubusercontent.com/u/58542475?v=4" width="56" height="56" alt="hugo666-code" title="hugo666-code · 2 个已合并 PR" /></a>
-  <a href="https://github.com/InCerryGit"><img src="https://avatars.githubusercontent.com/u/36690780?v=4" width="56" height="56" alt="InCerryGit" title="InCerryGit · 2 个已合并 PR" /></a>
-  <a href="https://github.com/LeeSssong"><img src="https://avatars.githubusercontent.com/u/37948462?v=4" width="56" height="56" alt="LeeSssong" title="LeeSssong · 2 个已合并 PR" /></a>
-  <a href="https://github.com/stl25"><img src="https://avatars.githubusercontent.com/u/317681732?v=4" width="56" height="56" alt="stl25" title="stl25 · 2 个已合并 PR" /></a>
-  <a href="https://github.com/wuwu131452011"><img src="https://avatars.githubusercontent.com/u/165636850?v=4" width="56" height="56" alt="wuwu131452011" title="wuwu131452011 · 2 个已合并 PR" /></a>
-  <a href="https://github.com/abcgoodwei"><img src="https://avatars.githubusercontent.com/u/35887090?v=4" width="56" height="56" alt="abcgoodwei" title="abcgoodwei · 1 个已合并 PR" /></a>
-  <a href="https://github.com/alanbulan"><img src="https://avatars.githubusercontent.com/u/140389107?v=4" width="56" height="56" alt="alanbulan" title="alanbulan · 1 个已合并 PR" /></a>
-  <a href="https://github.com/ape-ming"><img src="https://avatars.githubusercontent.com/u/30568607?v=4" width="56" height="56" alt="ape-ming" title="ape-ming · 1 个已合并 PR" /></a>
-  <a href="https://github.com/BeterXie"><img src="https://avatars.githubusercontent.com/u/30471270?v=4" width="56" height="56" alt="BeterXie" title="BeterXie · 1 个已合并 PR" /></a>
-  <a href="https://github.com/buluw"><img src="https://avatars.githubusercontent.com/u/45087912?v=4" width="56" height="56" alt="buluw" title="buluw · 1 个已合并 PR" /></a>
-  <a href="https://github.com/Coke165"><img src="https://avatars.githubusercontent.com/u/259744923?v=4" width="56" height="56" alt="Coke165" title="Coke165 · 1 个已合并 PR" /></a>
-  <a href="https://github.com/creamtea47"><img src="https://avatars.githubusercontent.com/u/16631927?v=4" width="56" height="56" alt="creamtea47" title="creamtea47 · 1 个已合并 PR" /></a>
-  <a href="https://github.com/Even1997"><img src="https://avatars.githubusercontent.com/u/95899304?v=4" width="56" height="56" alt="Even1997" title="Even1997 · 1 个已合并 PR" /></a>
-  <a href="https://github.com/Flock-YT"><img src="https://avatars.githubusercontent.com/u/109157284?v=4" width="56" height="56" alt="Flock-YT" title="Flock-YT · 1 个已合并 PR" /></a>
-  <a href="https://github.com/Lanyang1176"><img src="https://avatars.githubusercontent.com/u/187152708?v=4" width="56" height="56" alt="Lanyang1176" title="Lanyang1176 · 1 个已合并 PR" /></a>
-  <a href="https://github.com/liushuangxi-1201"><img src="https://avatars.githubusercontent.com/u/73732934?v=4" width="56" height="56" alt="liushuangxi-1201" title="liushuangxi-1201 · 1 个已合并 PR" /></a>
-  <a href="https://github.com/Mickey0811"><img src="https://avatars.githubusercontent.com/u/49522921?v=4" width="56" height="56" alt="Mickey0811" title="Mickey0811 · 1 个已合并 PR" /></a>
-  <a href="https://github.com/mracry"><img src="https://avatars.githubusercontent.com/u/112537993?v=4" width="56" height="56" alt="mracry" title="mracry · 1 个已合并 PR" /></a>
-  <a href="https://github.com/nox18"><img src="https://avatars.githubusercontent.com/u/236129688?v=4" width="56" height="56" alt="nox18" title="nox18 · 1 个已合并 PR" /></a>
-  <a href="https://github.com/qfkj99"><img src="https://avatars.githubusercontent.com/u/54947503?v=4" width="56" height="56" alt="qfkj99" title="qfkj99 · 1 个已合并 PR" /></a>
-  <a href="https://github.com/sylarchen1389"><img src="https://avatars.githubusercontent.com/u/43306063?v=4" width="56" height="56" alt="sylarchen1389" title="sylarchen1389 · 1 个已合并 PR" /></a>
-  <a href="https://github.com/Terry1321"><img src="https://avatars.githubusercontent.com/u/41000037?v=4" width="56" height="56" alt="Terry1321" title="Terry1321 · 1 个已合并 PR" /></a>
-  <a href="https://github.com/Undertone0809"><img src="https://avatars.githubusercontent.com/u/72488598?v=4" width="56" height="56" alt="Undertone0809" title="Undertone0809 · 1 个已合并 PR" /></a>
-  <a href="https://github.com/wangbuliuxing714"><img src="https://avatars.githubusercontent.com/u/190070575?v=4" width="56" height="56" alt="wangbuliuxing714" title="wangbuliuxing714 · 1 个已合并 PR" /></a>
-  <a href="https://github.com/XueHua-s"><img src="https://avatars.githubusercontent.com/u/97370135?v=4" width="56" height="56" alt="XueHua-s" title="XueHua-s · 1 个已合并 PR" /></a>
-  <a href="https://github.com/yuanyuan19"><img src="https://avatars.githubusercontent.com/u/120552623?v=4" width="56" height="56" alt="yuanyuan19" title="yuanyuan19 · 1 个已合并 PR" /></a>
-  <a href="https://github.com/zhoumooooo"><img src="https://avatars.githubusercontent.com/u/271002711?v=4" width="56" height="56" alt="zhoumooooo" title="zhoumooooo · 1 个已合并 PR" /></a>
-  <a href="https://github.com/zlr930"><img src="https://avatars.githubusercontent.com/u/161594276?v=4" width="56" height="56" alt="zlr930" title="zlr930 · 1 个已合并 PR" /></a>
-</p>
-
-同时感谢 [Wei-Shaw/sub2api](https://github.com/Wei-Shaw/sub2api) 及其[上游贡献者](https://github.com/Wei-Shaw/sub2api/graphs/contributors)。上面的名单仅统计直接向本 fork 提交的已合并 PR，不代表包含上游代码在内的全部贡献。
-
----
-
-## ⚠️ 重要提醒
-
-使用本项目前，请务必仔细阅读以下内容：
-
-- **🚨 服务条款风险**：使用本项目可能违反 Anthropic 等上游服务商的服务条款。请在使用前仔细阅读相关服务商的用户协议，由此产生的一切风险由用户自行承担。
-- **⚖️ 合规使用**：请在符合您所在国家或地区法律法规的前提下使用本项目，严禁将其用于任何违法违规用途。
-- **📖 免责声明**：本项目仅供技术学习与研究使用，作者不对因使用本项目导致的账户封禁、服务中断、数据丢失或其他任何直接或间接损失承担责任。
-- **🚫 无商业授权**：本项目从未授权任何个人或组织基于本项目开展任何形式的商业化运营。任何以本项目名义或基于本项目从事的商业行为均与本项目及其开发者无关，由此产生的一切纠纷、损失和法律责任由行为主体自行承担。
-
-## 图片与视频管理
-
-管理员可从侧栏「媒体生成」集中管理图片、视频账号、分组及按张／按秒／按次价卡。协议平台、已有 Key 与任务绑定保留，详见 [媒体生成管理](docs/media-generation.md)。
-
-## OpenAI 图片输出格式
-
-OAuth / Setup Token 的 GPT Image 1.5、2、2.5、2.6 图片请求以映射后模型调用 Codex 原生端点；2.6 之前的模型保留端点 404/405 时回退 Responses，2.6 不回退。`output_format` / `output_compression` 透传不保证上游按指定格式输出：请求 JPEG/SVG 仍可能返回 4xx 或 HTTP 200、`output_format: "png"` 及 PNG 内容，包括已报告的 `gpt-image-2.5-flare` JPEG 请求。保存或交付前，应核对返回字段（含图片项字段）和真实图片格式，以实际格式设置扩展名和 MIME。成功响应保留状态、内容及 usage；格式不符仍可能计费，自动重试可能重复生成并计费。
-
-## TypeSafe / Jev 使用说明
-
-Sub2API 支持使用 TypeSafe 与 Ollama Cloud API Key 账户，通过原生、非流式的 System One 协议调用模型。
-
-- 平台：`typesafe` 与 `ollama_cloud`；账号类型：API Key
-- 默认上游：TypeSafe 为 `https://api.typesafe.ai`；Ollama Cloud 账号使用其配置的 Ollama Cloud 上游地址
-- 对外端点：`POST /v1/systemone`，System One 原生协议端点，不再限定单一模型名
-- 模型：TypeSafe 账号的公开模型来自 `credentials.model_mapping` 的键（映射为空时默认 `jev-latest`，TypeSafe 分组的 `/v1/models` 也会返回该模型）。因此可以把 `jev-1.16.0` 作为公开模型，或配置 `jev-latest` → `jev-1.16.0` 的映射。
-- Ollama Cloud API Key 账号也可通过 `/v1/systemone` 提供由 `model_mapping` 的键或 `extra.allowed_models` 声明的模型（例如 System One 模型 `clef-2`）。
-- 模型必须可计价（基础价、分组价或渠道价），无定价的模型会在任何上游请求前以 HTTP `400` 拒绝。
-- 问题类型：`noul`、`choice`、`score`
-
-请求和成功响应保持 System One 原生 JSON 结构。该端点不兼容 Chat Completions、Responses、Anthropic Messages 或流式客户端。
-
-问题校验遵循 TypeSafe OpenAPI 的线上协议 schema（SDK v0.5.7 也使用该 schema）。所有问题的 `instructions` 都可以省略或为 `null`。Noul 的 `criteria` 可以省略或为 `null`，其中 `true`/`false` 的描述和 Choice 描述支持字符串、对象、数组或 `null`。Score 的 `criteria` 必须是至少包含一档描述的数组，每档支持字符串、对象或数组；单档也合法。SDK 的整数键 Score 映射会由 SDK 在发送前转换为数组。
+源码以 `production` 为准。前端使用 Node.js 22 和 pnpm 9；后端版本以 [go.mod](backend/go.mod) 为准。以下命令从仓库根目录执行：
 
 ```bash
-curl https://your-sub2api.example.com/v1/systemone \
-  -H 'Authorization: Bearer sk-your-sub2api-key' \
-  -H 'Content-Type: application/json' \
-  --data '{"model":"jev-latest","state":"待评估文本","questions":{"safety":{"type":"noul","instructions":"评估文本是否不安全"}}}'
+pnpm --dir frontend install --frozen-lockfile
+pnpm --dir frontend run build
+bash deploy/web-chat/build.sh backend/internal/web/dist/chat
+go -C backend build -tags embed -o sub2api ./cmd/server
 ```
 
-`jev-latest`、带版本的 `jev-*`（如 `jev-1.16.0`、`jev-1.14.0`、`jev-1.13.0`）与 `jev-preview` 别名的内置标准价为输入 `$0.042/百万 tokens`、输出 `$0`；Clef 与 Clef-2 为输入 `$0.24/百万 tokens`、输出免费。基础价（LiteLLM/内置回退）、分组价或渠道价均可覆盖。计费解析链上无定价的模型会在任何上游请求前以 HTTP `400` 拒绝。凭据、欠费、权限、限流、过载、服务端和网络错误（`401`、`402`、`403`、`429`、`529`、`5xx`、传输错误）沿用现有账号错误策略（含自定义错误码与临时不可调度规则）并切换账号；请求错误（`400`、`413`、`422`）不会切换账号重试，也不会改变账号状态。TypeSafe 分组（以及路由到 TypeSafe 的 Composite 请求）调用 Messages、Chat Completions、Responses、count_tokens 时返回 `404`。
+前端构建产物嵌入服务端，工作台构建需要独立的网络与内存预算。修改依赖注入后运行 `go -C backend generate ./cmd/server`。贡献前请阅读 [工程约定](AGENTS.md) 和 [贡献指南](CONTRIBUTING.md)。
 
----
+1. **准备版本**：将 [VERSION](backend/cmd/server/VERSION) 设为不含 `v` 的版本号，在同一提交创建对应的 `vX.Y.Z` 附注标签。预发布使用 `vX.Y.Z-noblegaod.N`。
+2. **构建与校验**：[Release 工作流](.github/workflows/release.yml) 支持手动 dry run；完整模式构建 Linux 和 macOS 的 amd64、arm64 包及 Windows amd64 包，校验产物后发布校验和与容器镜像。实际产物以对应版本页面和 [工作流记录](https://github.com/noblegaod/sub2api/actions/workflows/release.yml) 为准。[构建规则](.github/release-tools/README.md)
+3. **升级前**：备份数据库、配置和持久化目录，核对 [SQL 迁移](backend/migrations)；`sub2api -check-migrations` 用于只读核对。镜像或二进制回退不会自动撤销数据库变化。多节点部署请先核对 [会话归属](docs/multi-host-session-owner.md)。
 
-## 许可证
+## 来源与许可
 
-本项目基于 [GNU 宽通用公共许可证 v3.0](LICENSE)（或更高版本）授权。
+本版本由 [noblegaod](https://github.com/noblegaod/sub2api) 独立维护，合入 [ranxi2001/sub2api](https://github.com/ranxi2001/sub2api) 的生产分支，并按兼容性移植 [Wei-Shaw/sub2api](https://github.com/Wei-Shaw/sub2api) 的更新。账号生命周期与检测参考 [ZluxYao/sub2api-z](https://github.com/ZluxYao/sub2api-z)，移植范围见 [账号运维文档](docs/account-lifecycle.md)。
+
+本项目采用 [GNU LGPL v3.0](LICENSE) 或更高版本。第三方组件另见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [LICENSES](LICENSES)。
 
 Copyright (c) 2026 Wesley Liddick
-
----
-
-<div align="center">
-
-**如果觉得有用，请给个 Star 支持一下！**
-
-</div>

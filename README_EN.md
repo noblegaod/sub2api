@@ -4,16 +4,16 @@
 
 # Sub2API
 
-[![Go](https://img.shields.io/badge/Go-1.27.4-00ADD8.svg)](https://golang.org/)
+[![Go](https://img.shields.io/badge/Go-1.27.5-00ADD8.svg)](https://golang.org/)
 [![Vue](https://img.shields.io/badge/Vue-3.4+-4FC08D.svg)](https://vuejs.org/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15+-336791.svg)](https://www.postgresql.org/)
 [![Redis](https://img.shields.io/badge/Redis-7+-DC382D.svg)](https://redis.io/)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED.svg)](https://www.docker.com/)
 
 
-**Sub2API fork maintained by tosky.io**
+**Sub2API · noblegaod edition — CPR routing, session tracing and account quality monitoring**
 
-[Releases](https://github.com/ranxi2001/sub2api/releases) · [User documentation](https://tosky.io/docs/)
+[Releases](https://github.com/noblegaod/sub2api/releases) · [User documentation](deploy/README.md)
 
 Based on [Wei-Shaw/sub2api](https://github.com/Wei-Shaw/sub2api), with selected upstream updates and independently maintained features. The default branch is `production`.
 
@@ -86,7 +86,7 @@ One-click installation script that downloads pre-built binaries from GitHub Rele
 #### Installation Steps
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/ranxi2001/sub2api/production/deploy/install.sh | sudo bash
+curl -sSL https://raw.githubusercontent.com/noblegaod/sub2api/production/deploy/install.sh | sudo bash
 ```
 
 The script will:
@@ -136,7 +136,7 @@ sudo journalctl -u sub2api -f
 sudo systemctl restart sub2api
 
 # Uninstall
-curl -sSL https://raw.githubusercontent.com/ranxi2001/sub2api/production/deploy/install.sh | sudo bash -s -- uninstall -y
+curl -sSL https://raw.githubusercontent.com/noblegaod/sub2api/production/deploy/install.sh | sudo bash -s -- uninstall -y
 ```
 
 ---
@@ -159,7 +159,7 @@ Use the automated deployment script for easy setup:
 mkdir -p sub2api-deploy && cd sub2api-deploy
 
 # Download and run deployment preparation script
-curl -sSL https://raw.githubusercontent.com/ranxi2001/sub2api/production/deploy/docker-deploy.sh | bash
+curl -sSL https://raw.githubusercontent.com/noblegaod/sub2api/production/deploy/docker-deploy.sh | bash
 
 # Start services
 docker compose up -d
@@ -181,7 +181,7 @@ If you prefer manual setup:
 
 ```bash
 # 1. Clone the repository
-git clone --branch production https://github.com/ranxi2001/sub2api.git
+git clone --branch production https://github.com/noblegaod/sub2api.git
 cd sub2api/deploy
 
 # 2. Copy environment configuration
@@ -312,7 +312,7 @@ rm -rf data/ postgres_data/ redis_data/
 Apple-silicon Macs running macOS 26 can run the full Sub2API, PostgreSQL, and Redis stack with Apple `container` 1.1.0 or newer:
 
 ```bash
-git clone --branch production https://github.com/ranxi2001/sub2api.git
+git clone --branch production https://github.com/noblegaod/sub2api.git
 cd sub2api/deploy
 ./apple-container.sh init
 ./apple-container.sh up
@@ -338,7 +338,7 @@ Build and run from source code for development or customization.
 
 ```bash
 # 1. Clone the repository
-git clone --branch production https://github.com/ranxi2001/sub2api.git
+git clone --branch production https://github.com/noblegaod/sub2api.git
 cd sub2api
 
 # 2. Install pnpm (if not already installed)

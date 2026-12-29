@@ -1922,7 +1922,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			plaintextRepair := agentRecovery != nil && gjson.GetBytes(nextClientMessage, "store").Type == gjson.False &&
 				gjson.GetBytes(nextClientMessage, "previous_response_id").String() != "" &&
 				!s.openAILegacyCompatibility() && s.settingService != nil && s.settingService.IsOpenAI409OmitEncryptedHistoryEnabled(ctx)
-			if hooks != nil && hooks.DispatchBridgeTurn != nil && !plaintextRepair && account.IsOpenAIApiKey() && !smartStrict && !initial.preservesHistory() && !s.preserveOpenAIAgentHistory(nextClientMessage) && gjson.ValidBytes(nextClientMessage) {
+			// CPR owns the response chain. Redispatch would flatten its parent
+			// and reuse turn 1's dispatch ID on the same downstream connection.
+			if !cprRelay && hooks != nil && hooks.DispatchBridgeTurn != nil && !plaintextRepair && account.IsOpenAIApiKey() && !smartStrict && !initial.preservesHistory() && !s.preserveOpenAIAgentHistory(nextClientMessage) && gjson.ValidBytes(nextClientMessage) {
 				next, err := portableBridgeFrame(nextClientMessage, ingressSessionOriginalModel, bridgeLastResponseID, bridgeAccountFailoverInput, bridgeAccountFailoverTools, historyLost, bridgeIdentity.conflicts(openAIWSBridgeFrameIdentity(c, nextClientMessage)))
 				if err != nil {
 					return err

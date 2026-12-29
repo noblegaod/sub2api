@@ -18,6 +18,93 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+func TestOpenAIWSHTTPBridgeCPRDispatchOwnership(t *testing.T) {
+	for _, tc := range []struct {
+		name, parent string
+		cpr, handoff bool
+	}{
+		{"cpr_delta", "resp_first", true, false},
+		{"cpr_full_input", "", true, false},
+		{"ordinary_key_handoff", "resp_first", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := &httpUpstreamRecorder{}
+			for _, id := range []string{"resp_first", "resp_second"} {
+				body := fmt.Sprintf(`data: {"type":"response.completed","response":{"id":%q,"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}]}}`, id)
+				upstream.responses = append(upstream.responses, &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(body + "\n\n"))})
+			}
+			cfg := &config.Config{}
+			cfg.Security.URLAllowlist.AllowCPRInternalHTTP = true
+			cfg.Gateway.OpenAIWS.Enabled = true
+			cfg.Gateway.OpenAIWS.APIKeyEnabled = true
+			cfg.Gateway.OpenAIWS.ResponsesWebsocketsV2 = true
+			cfg.Gateway.OpenAIWS.ModeRouterV2Enabled = true
+			svc := &OpenAIGatewayService{cfg: cfg, httpUpstream: upstream, cache: &stubGatewayCache{}, openaiWSResolver: NewOpenAIWSProtocolResolver(cfg)}
+			a := &Account{ID: 9007, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true, Concurrency: 1,
+				Credentials: map[string]any{"api_key": "fixture"},
+				Extra:       map[string]any{"openai_apikey_responses_websockets_v2_mode": OpenAIWSIngressModeHTTPBridge}}
+			if tc.cpr {
+				a.Credentials["base_url"] = internalCPRBaseURL
+				a.Extra[OpenAICPRSessionHeadersKey], a.Extra[OpenAICPRUserRoutingKey] = true, true
+			}
+			handedOff := false
+			done := make(chan error, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				conn, err := coderws.Accept(w, r, nil)
+				if err != nil {
+					done <- err
+					return
+				}
+				defer conn.CloseNow()
+				c, _ := gin.CreateTestContext(httptest.NewRecorder())
+				c.Request = r.Clone(r.Context())
+				c.Set("api_key", &APIKey{ID: 7, UserID: 42})
+				first := []byte(`{"type":"response.create","model":"gpt-6.1-sol","stream":true,"store":false,"input":[{"role":"user","content":"first"}]}`)
+				done <- svc.ProxyResponsesWebSocketFromClient(r.Context(), c, conn, a, "fixture", first, &OpenAIWSIngressHooks{
+					DispatchBridgeTurn: func([]byte, time.Time) { handedOff = true },
+				})
+			}))
+			defer server.Close()
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			client, _, err := coderws.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
+			require.NoError(t, err)
+			defer client.CloseNow()
+			_, _, err = client.Read(ctx)
+			require.NoError(t, err)
+			parent := ""
+			if tc.parent != "" {
+				parent = fmt.Sprintf(`"previous_response_id":%q,`, tc.parent)
+			}
+			second := fmt.Sprintf(`{"type":"response.create","model":"gpt-6.1-sol","stream":true,"store":false,%s"input":[{"role":"user","content":"next"}]}`, parent)
+			require.NoError(t, client.Write(ctx, coderws.MessageText, []byte(second)))
+			_, event, readErr := client.Read(ctx)
+			_ = client.CloseNow()
+			select {
+			case err = <-done:
+			case <-ctx.Done():
+				t.Fatal("bridge did not finish")
+			}
+			require.Equal(t, tc.handoff, handedOff, "a CPR follow-up cannot restart at turn 1")
+			if tc.handoff {
+				require.Len(t, upstream.requests, 1)
+				return
+			}
+			require.NoError(t, readErr, "bridge: %v", err)
+			require.Equal(t, "resp_second", gjson.GetBytes(event, "response.id").String())
+			require.Len(t, upstream.requests, 2)
+			key := "X-Sub2api-Dispatch-Id"
+			firstID := upstream.requests[0].Header.Get(key)
+			secondID := upstream.requests[1].Header.Get(key)
+			require.NotEmpty(t, firstID)
+			require.NotEmpty(t, secondID)
+			require.NotEqual(t, firstID, secondID)
+			require.Equal(t, tc.parent, gjson.GetBytes(upstream.bodies[1], "previous_response_id").String())
+			require.Len(t, gjson.GetBytes(upstream.bodies[1], "input").Array(), 1)
+		})
+	}
+}
+
 func TestOpenAIWSHTTPBridgeRejectsUnresolvedPreviousResponseID(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 

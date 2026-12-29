@@ -40,6 +40,27 @@ func TestAPIContracts(t *testing.T) {
 		wantJSON   string
 	}{
 		{
+			name:       "GET /api/v1/admin/collaboration/overview",
+			method:     http.MethodGet,
+			path:       "/api/v1/admin/collaboration/overview",
+			wantStatus: http.StatusOK,
+			wantJSON:   `{"code":0,"message":"success","data":{"total_sites":3,"active_sites":1,"pending_sites":2,"today":{"requests":1,"amount":0.25},"last_7_days":{"requests":1,"amount":0.25}}}`,
+		},
+		{
+			name:       "GET /api/v1/admin/collaboration/pending-count",
+			method:     http.MethodGet,
+			path:       "/api/v1/admin/collaboration/pending-count",
+			wantStatus: http.StatusOK,
+			wantJSON:   `{"code":0,"message":"success","data":{"count":2}}`,
+		},
+		{
+			name:       "GET /api/v1/admin/subsites/7/ops-groups",
+			method:     http.MethodGet,
+			path:       "/api/v1/admin/subsites/7/ops-groups",
+			wantStatus: http.StatusOK,
+			wantJSON:   `{"code":0,"message":"success","data":[{"group_id":8,"group_name":"Main","enabled":true,"display_name":"Local","purchase_multiplier":null,"sell_multiplier":1.5,"today":{"requests":0,"amount":0},"last_7_days":{"requests":0,"amount":0}}]}`,
+		},
+		{
 			name:       "GET /api/v1/auth/me",
 			method:     http.MethodGet,
 			path:       "/api/v1/auth/me",
@@ -472,6 +493,7 @@ func TestAPIContracts(t *testing.T) {
 						"allow_image_generation": false,
 						"allow_batch_image_generation": false,
 						"image_count_billing": false,
+						"api_formats": [],
 						"batch_image_discount_multiplier": 0,
 						"batch_image_hold_multiplier": 0,
 						"image_rate_independent": false,
@@ -833,9 +855,12 @@ func TestAPIContracts(t *testing.T) {
 					"registration_email_suffix_whitelist": [],
 					"registration_email_alias_block_enabled": true,
 					"registration_email_domain_quota_enabled": false,
+					"reasoning_effort_fallback_enabled": true,
+					"reasoning_effort_fallback_default": "medium",
 					"promo_code_enabled": true,
 					"password_reset_enabled": false,
 						"frontend_url": "",
+						"frontend_url_allowlist": [],
 						"totp_enabled": false,
 						"totp_encryption_key_configured": false,
 						"passkey_enabled": false,
@@ -1017,6 +1042,8 @@ func TestAPIContracts(t *testing.T) {
 					"excel_bps_image_budget_mib": 1024,
 					"excel_bps_image_max_requests": 128,
 					"excel_bps_image_max_images": 20,
+ "sidebar_hidden_menu_items": [],
+ "paofu_ops_enabled": false,
  "smart_ops_hidden_menu_items": ["/admin/lottery","/admin/qqbot/overview","/admin/controlled-experiments","/admin/group-cache-tests","/admin/request-captures","/admin/oauth-apps"],
  "request_capture_enabled": false,
  "request_capture_quota_mib": 1024,
@@ -1045,6 +1072,15 @@ func TestAPIContracts(t *testing.T) {
 					"purchase_subscription_url": "",
 					"catfk_enabled": false,
 					"catfk_shop_url": "",
+					"liandong_enabled": false,
+					"liandong_display_name": "",
+					"liandong_shop_url": "",
+					"liandong_goods_map": [],
+					"liandong_proxy_id": 0,
+					"liandong_proxy_url": "",
+					"liandong_merchant_token_configured": false,
+					"liandong_merchant_cookie_configured": false,
+					"liandong_sync_pricing": false,
 					"table_default_page_size": 20,
 						"table_page_size_options": [10, 20, 50, 100],
 					"min_claude_code_version": "",
@@ -1172,9 +1208,11 @@ func TestAPIContracts(t *testing.T) {
 					"subscription_enabled": true,
 					"api_key_multi_group_enabled": true,
  "api_key_group_quality_routing_enabled": false,
+ "api_key_group_failover_enabled": false,
 					"model_plaza_enabled": false,
 					"model_plaza_mode": "v1",
 					"model_plaza_performance_enabled": false,
+					"model_plaza_scores_enabled": true,
 					"model_plaza_require_auth": false,
 					"model_plaza_description": "",
 					"model_plaza_usd_to_cny_rate": 7,
@@ -1297,9 +1335,12 @@ func TestAPIContracts(t *testing.T) {
 					"registration_email_suffix_whitelist": [],
 					"registration_email_alias_block_enabled": true,
 					"registration_email_domain_quota_enabled": false,
+					"reasoning_effort_fallback_enabled": true,
+					"reasoning_effort_fallback_default": "medium",
 					"promo_code_enabled": true,
 					"password_reset_enabled": false,
 					"frontend_url": "",
+					"frontend_url_allowlist": [],
 						"invitation_code_enabled": false,
 						"totp_enabled": false,
 						"totp_encryption_key_configured": false,
@@ -1421,6 +1462,15 @@ func TestAPIContracts(t *testing.T) {
 					"purchase_subscription_url": "",
 					"catfk_enabled": false,
 					"catfk_shop_url": "",
+					"liandong_enabled": false,
+					"liandong_display_name": "",
+					"liandong_shop_url": "",
+					"liandong_goods_map": [],
+					"liandong_proxy_id": 0,
+					"liandong_proxy_url": "",
+					"liandong_merchant_token_configured": false,
+					"liandong_merchant_cookie_configured": false,
+					"liandong_sync_pricing": false,
 					"table_default_page_size": 20,
 					"table_page_size_options": [10, 20, 50],
 					"default_platform_quotas": {"ollama_cloud":{"daily":null,"weekly":null,"monthly":null},"mimo":{"daily":null,"weekly":null,"monthly":null},"doubao":{"daily":null,"weekly":null,"monthly":null},"hunyuan":{"daily":null,"weekly":null,"monthly":null},"anthropic":{"daily":null,"weekly":null,"monthly":null},"antigravity":{"daily":null,"weekly":null,"monthly":null},"cline":{"daily":null,"weekly":null,"monthly":null},"command_code":{"daily":null,"weekly":null,"monthly":null},"deepseek":{"daily":null,"weekly":null,"monthly":null},"gemini":{"daily":null,"weekly":null,"monthly":null},"grok":{"daily":null,"weekly":null,"monthly":null},"kimi":{"daily":null,"weekly":null,"monthly":null},"minimax":{"daily":null,"weekly":null,"monthly":null},"mistral":{"daily":null,"weekly":null,"monthly":null},"openai":{"daily":null,"weekly":null,"monthly":null},"opencode_go":{"daily":null,"weekly":null,"monthly":null},"qwen":{"daily":null,"weekly":null,"monthly":null},"typesafe":{"daily":null,"weekly":null,"monthly":null},"zhipu":{"daily":null,"weekly":null,"monthly":null}},
@@ -1457,6 +1507,8 @@ func TestAPIContracts(t *testing.T) {
 					"excel_bps_image_budget_mib": 1024,
 					"excel_bps_image_max_requests": 128,
 					"excel_bps_image_max_images": 20,
+ "sidebar_hidden_menu_items": [],
+ "paofu_ops_enabled": false,
  "smart_ops_hidden_menu_items": ["/admin/lottery","/admin/qqbot/overview","/admin/controlled-experiments","/admin/group-cache-tests","/admin/request-captures","/admin/oauth-apps"],
  "request_capture_enabled": false,
  "request_capture_quota_mib": 1024,
@@ -1600,9 +1652,11 @@ func TestAPIContracts(t *testing.T) {
 					"subscription_enabled": true,
 					"api_key_multi_group_enabled": true,
  "api_key_group_quality_routing_enabled": false,
+ "api_key_group_failover_enabled": false,
 					"model_plaza_enabled": false,
 					"model_plaza_mode": "v1",
 					"model_plaza_performance_enabled": false,
+					"model_plaza_scores_enabled": true,
 					"model_plaza_require_auth": false,
 					"model_plaza_description": "",
 					"model_plaza_usd_to_cny_rate": 7,
@@ -1862,6 +1916,10 @@ func newContractDeps(t *testing.T) *contractDeps {
 
 	v1Admin := v1.Group("/admin")
 	v1Admin.Use(adminAuth)
+	ops := handler.NewAdminSubsiteHandler(service.NewSubsiteService(contractSubsites{}, nil))
+	v1Admin.GET("/collaboration/overview", ops.OpsOverview)
+	v1Admin.GET("/collaboration/pending-count", ops.PendingCount)
+	v1Admin.GET("/subsites/:id/ops-groups", ops.OpsGroups)
 	v1Admin.GET("/settings", adminSettingHandler.GetSettings)
 	v1Admin.POST("/accounts/bulk-update", adminAccountHandler.BulkUpdate)
 
@@ -3296,3 +3354,17 @@ var (
 	_ service.UsageLogRepository         = (*stubUsageLogRepo)(nil)
 	_ service.SettingRepository          = (*stubSettingRepo)(nil)
 )
+
+type contractSubsites struct{ service.SubsiteRepository }
+
+func (contractSubsites) PendingCount(context.Context) (int64, error) { return 2, nil }
+func (contractSubsites) AdminOpsOverview(context.Context) (*service.AdminSubsiteOpsOverview, error) {
+	usage := service.SubsiteUsageWindow{Requests: 1, Amount: 0.25}
+	return &service.AdminSubsiteOpsOverview{TotalSites: 3, ActiveSites: 1, PendingSites: 2, Today: usage, Last7Days: usage}, nil
+}
+func (contractSubsites) AdminOpsGroups(_ context.Context, id int64) ([]service.AdminSubsiteGroupOps, error) {
+	if id != 7 {
+		return nil, service.ErrSubsiteForbidden
+	}
+	return []service.AdminSubsiteGroupOps{{AdminSubsiteGroup: service.AdminSubsiteGroup{GroupID: 8, GroupName: "Main", Enabled: true, DisplayName: "Local", SellMultiplier: new(1.5)}}}, nil
+}

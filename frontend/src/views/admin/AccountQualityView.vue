@@ -1,7 +1,6 @@
 <template>
   <component :is="inlineEditor ? 'div' : AppLayout">
     <div v-if="!inlineEditor" class="quality-workspace">
-      <UpstreamPools :user-id="auth.user?.id" />
       <SmartOpsPageHeader :title="t('qualityOps.title')" :description="t('qualityOps.workspaceHint')">
         <template #actions>
           <span class="updated-label" aria-live="polite">{{ store.updatedAt ? t('qualityOps.updatedAt', { time: clock(store.updatedAt) }) : t('qualityOps.loading') }}</span>
@@ -104,6 +103,7 @@
           <p class="strict-patrol-note">{{ t('qualityOps.strictPatrol.confirmRoundsHint') }}</p>
           <p class="strict-patrol-note">{{ t('qualityOps.strictPatrol.actionNote') }}</p>
         </div>
+        <AccountProbeMonitor :key="auth.user?.id" />
       </section>
     </div>
 
@@ -331,7 +331,6 @@
 </template>
 
 <script setup lang="ts">
-import UpstreamPools from '@/components/admin/operations/UpstreamPools.vue'
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { storeToRefs } from 'pinia'
@@ -356,6 +355,7 @@ import { buildQualityRulePatch, copyQualityRuleConfig, qualityRuleFieldValue, qu
 import { DEFAULT_STATE_PROBE_CRON } from '@/utils/intelligenceTest'
 import QualityOwnershipReview from '@/components/admin/operations/QualityOwnershipReview.vue'
 import QualityProbeSchedule from '@/components/admin/operations/QualityProbeSchedule.vue'
+import AccountProbeMonitor from '@/components/admin/operations/AccountProbeMonitor.vue'
 import QualityModelShortcuts from '@/components/admin/operations/QualityModelShortcuts.vue'
 import { qualityAccountStatusOptions, qualityAccountTypeOptions } from '@/utils/qualityAccountFilter'
 import type { AccountListItem, QualityBPSPolicy, QualityJudgeConfig, QualityPolicy, ScheduledTestPlan, ScheduledTestResult } from '@/types'
@@ -1367,9 +1367,6 @@ onBeforeUnmount(() => { alive = false; accountSelectionRequest++; detailRequest+
 
 <style scoped>
 .quality-workspace { @apply flex w-full min-w-0 flex-col gap-4 text-gray-900 dark:text-gray-100; }
-@media (min-width: 1280px) {
-  .workspace-columns { height: clamp(30rem, 65dvh, 64rem); }
-}
 .detail-footer .btn { @apply inline-flex items-center gap-2; }
 .updated-label { @apply mr-2 hidden text-xs tabular-nums text-gray-400 xl:block; }
 .workspace-message { @apply flex items-center justify-between gap-4 rounded-xl border px-4 py-3 text-sm; }
@@ -1386,6 +1383,7 @@ onBeforeUnmount(() => { alive = false; accountSelectionRequest++; detailRequest+
 .summary-cell strong small { @apply text-sm font-normal text-gray-400; }
 .summary-link { @apply ml-auto inline-flex items-center gap-1 text-xs text-primary-600; }
 .workspace-columns { display: grid; grid-template-columns: clamp(320px, 30%, 480px) minmax(0, 1fr); gap: 16px; }
+.rules-panel, .operations-panel { height: clamp(28rem, 70dvh, 52rem); }
 .workspace-panel { @apply flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-gray-200/80 bg-white shadow-sm dark:border-dark-700 dark:bg-dark-900; }
 .panel-heading { @apply flex shrink-0 items-center justify-between gap-3 px-5 pb-4 pt-5; }
 .panel-heading h3 { @apply flex items-center gap-2 text-base font-semibold; }
@@ -1563,7 +1561,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 @media (max-width: 1279px) {
   .workspace-columns { grid-template-columns: minmax(0, 1fr); }
   .rules-panel { height: clamp(24rem, 60dvh, 42rem); }
-  .operations-panel { height: clamp(28rem, 70dvh, 52rem); }
 }
 @media (max-width: 640px) {
   .operations-table { display: block; min-width: 0; }

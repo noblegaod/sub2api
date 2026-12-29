@@ -978,7 +978,8 @@ func (r *accountRepository) AIOpsRuntime(ctx context.Context, ids []int64) (map[
 		return out, nil
 	}
 	rows, err := r.sql.QueryContext(ctx, `SELECT a.id,LEAST(a.concurrency,g.cap),a.load_factor,a.ai_ops_revision,
- COALESCE(c.ai_paused,false) OR COALESCE(g.phase='cooldown',false)
+ COALESCE(c.ai_paused,false) OR COALESCE(g.phase='cooldown',false),
+ COALESCE(a.extra->'provider_hold' <> 'null'::jsonb,false)
  FROM accounts a LEFT JOIN ai_ops_controls c ON c.account_id=a.id
  LEFT JOIN account_monitor_guard g ON g.account_id=a.id AND g.until_at>now() WHERE a.id=ANY($1) AND a.deleted_at IS NULL`, pq.Array(ids))
 	if err != nil {
@@ -989,7 +990,7 @@ func (r *accountRepository) AIOpsRuntime(ctx context.Context, ids []int64) (map[
 		var id int64
 		var v service.AIOpsRuntime
 		var lf sql.NullInt64
-		if err = rows.Scan(&id, &v.Concurrency, &lf, &v.Revision, &v.Paused); err != nil {
+		if err = rows.Scan(&id, &v.Concurrency, &lf, &v.Revision, &v.Paused, &v.ProviderHeld); err != nil {
 			return nil, err
 		}
 		if lf.Valid {

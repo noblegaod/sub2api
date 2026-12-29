@@ -186,11 +186,11 @@ type patrolSettings struct {
 }
 
 func (s *patrolSettings) GetValue(_ context.Context, key string) (string, error) {
-	v, ok := s.values[key]
+	value, ok := s.values[key]
 	if !ok {
 		return "", ErrSettingNotFound
 	}
-	return v, nil
+	return value, nil
 }
 func (s *patrolSettings) Set(_ context.Context, key, value string) error {
 	s.values[key] = value
@@ -310,6 +310,23 @@ func enabledPatrolConfig() StrictQualityPatrolConfig {
 	cfg.GroupIDs = []int64{10}
 	cfg.ModelID = "gpt-6.3-astra"
 	return cfg
+}
+
+func TestStrictQualityPatrolMissingSetting(t *testing.T) {
+	ctx := context.Background()
+	plans := newPatrolPlanRepo()
+	svc := patrolService(t, plans, nil, nil)
+
+	cfg, err := svc.GetStrictQualityPatrol(ctx)
+	require.NoError(t, err)
+	require.Equal(t, DefaultStrictQualityPatrolConfig(), *cfg)
+
+	// A missing setting must not retire a plan left by an earlier configuration.
+	saved := enabledPatrolConfig()
+	plan, err := plans.Create(ctx, strictPatrolPlan(&saved, 10, 101))
+	require.NoError(t, err)
+	require.NoError(t, svc.SyncStrictQualityPatrol(ctx))
+	require.Contains(t, plans.plans, plan.ID)
 }
 
 func TestSyncStrictQualityPatrolExpandsGroupMembers(t *testing.T) {

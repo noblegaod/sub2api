@@ -128,7 +128,6 @@ scripts
 .code-review-state
 #openspec/
 code-reviews/
-AGENTS.md
 backend/cmd/server/server
 deploy/docker-compose.override.yml
 .gocache/
@@ -136,6 +135,7 @@ vite.config.js
 user-traffic-pending/
 docs/*
 !docs/ops-alert-error-report.md
+!docs/api-key-group-failover.md
 !docs/claude-text-tool-guard.md
 !docs/account-platform-edit.md
 !docs/account-lifecycle.md

@@ -30,6 +30,9 @@ func (r *accountMonitorRepository) ReadMonitorStats(ctx context.Context, ids []i
 	if err = monitorActivity(ctx, tx, ids, accounts, at); err != nil {
 		return nil, err
 	}
+	if err = monitorHealth(ctx, tx, ids, accounts, at); err != nil {
+		return nil, err
+	}
 	if err = monitorRounds(ctx, tx, ids, accounts, at); err != nil {
 		return nil, err
 	}
@@ -63,6 +66,33 @@ func (r *accountMonitorRepository) ReadMonitorStats(ctx context.Context, ids []i
 		return nil, err
 	}
 	return events, tx.Commit()
+}
+
+// One row per completed user turn. A 200 stream may still have failed.
+// Exclude unassigned requests, client cancellations, denials and quota waits.
+func monitorHealth(ctx context.Context, tx *sql.Tx, ids []int64, accounts map[int64]*service.MonitorAccount, at time.Time) error {
+	rows, err := tx.QueryContext(ctx, `
+ SELECT account_id, count(*), count(*) FILTER (WHERE outcome <> 'success')
+ FROM user_session_turns
+ WHERE account_id=ANY($1) AND started_at > $2::timestamptz - interval '10 minutes'
+   AND started_at <= $2 AND ended_at <= $2
+   AND outcome IN ('success','failed','incomplete')
+   AND (status IS NULL OR status < 400 OR status >= 500)
+ GROUP BY account_id`, pq.Array(ids), at)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var h service.MonitorHealth
+		if err := rows.Scan(&id, &h.Samples, &h.Failures); err != nil {
+			return err
+		}
+		h.Score = (100*(h.Samples-h.Failures) + h.Samples/2) / h.Samples
+		accounts[id].Health = &h
+	}
+	return rows.Err()
 }
 
 // Keep this query separate from the capped latency sample. A busy account may

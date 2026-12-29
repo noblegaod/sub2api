@@ -67,6 +67,8 @@
           <form class="space-y-4" @submit.prevent="save">
             <label class="flex items-center gap-2 font-semibold"><input v-model="policy.enabled" type="checkbox" />{{ m('enable') }}</label>
             <p class="hint">{{ m('limits') }}</p>
+            <label class="flex items-center gap-2"><input v-model="policy.health_guard" :disabled="!policy.enabled" type="checkbox" />{{ m('healthGuard') }}</label>
+            <p class="hint">{{ m('healthGuardHint') }}</p>
             <div class="grid grid-cols-2 gap-3 md:grid-cols-3">
               <label v-for="[key, min, max] in fields" :key="key" class="text-sm">
                 {{ m(key) }} <input v-model.number="policy[key]" type="number" required :min="min" :max="max" class="input mt-1" />
@@ -105,7 +107,7 @@
           <details>
             <summary>{{ m('actions') }}</summary>
             <div class="scroll"><table><tbody>
-              <tr v-for="a in settings.activity.actions" :key="a.id"><td>{{ date(a.created_at) }}</td><td>{{ a.account_id ?? '—' }}</td><td>{{ phase(a.phase) }}</td><td>{{ a.reason }}</td></tr>
+              <tr v-for="a in settings.activity.actions" :key="a.id"><td>{{ date(a.created_at) }}</td><td>{{ a.account_id ?? '—' }}</td><td>{{ phase(a.phase) }}</td><td>{{ a.reason === 'health' ? m('healthGuard') : a.reason }}</td></tr>
             </tbody></table></div>
           </details>
           <details>

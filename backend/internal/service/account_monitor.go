@@ -61,7 +61,19 @@ type MonitorActivity struct {
 	RPM      int  `json:"rpm"`
 }
 
+// Adapt the main-czc score to final session outcomes, not retry attempts.
+type MonitorHealth struct {
+	Samples  int `json:"samples"`
+	Failures int `json:"failures"`
+	Score    int `json:"score"`
+}
+
+func (h MonitorHealth) AtRisk() bool {
+	return h.Samples >= 10 && h.Failures*2 >= h.Samples
+}
+
 type MonitorAccount struct {
+	Health      *MonitorHealth                  `json:"health,omitempty"`
 	Activity    *MonitorActivity                `json:"activity,omitempty"`
 	CPRSource   string                          `json:"cpr_source,omitempty"`
 	CPRQuota    string                          `json:"cpr_quota,omitempty"`

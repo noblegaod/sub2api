@@ -5,6 +5,7 @@
  */
 export const NEW_FEATURE_NOTICES = {
   openaiPoolMetrics: 'openai-ws-pool-metrics-20261229',
+  monitorHealth: 'account-monitor-health-20261229',
   webChat: 'web-chat-workbench-v1',
   upstreamRoutes: 'upstream-api-format-routes-20261226',
   supplierPortal: 'supplier-portal-20261225',

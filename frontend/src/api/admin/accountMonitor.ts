@@ -25,6 +25,7 @@ export interface MonitorRule {
 }
 
 export interface MonitorAccount {
+  health?: { samples: number; failures: number; score: number }
   activity?: { sessions: number | null; rpm: number }
   cpr_source?: string
   cpr_quota?: 'ok' | 'pool' | 'empty' | 'missing' | 'unavailable' | 'stale' | 'unsupported'
@@ -99,6 +100,7 @@ export interface MonitorAnalysis {
   events: Array<{ error_id: number; occurred_at: string; outcome: string; account_id: number; user_id?: number; api_key_id?: number; model?: string; proxy_id?: number; duration_ms?: number; key_limit?: number; gateway_in_flight?: number; body_bytes?: number; request_id?: string; status?: number; attempts?: number; overloaded: boolean }>
 }
 export interface MonitorPolicy {
+  health_guard?: boolean
   revision: number
   plans: number[]
   enabled: boolean

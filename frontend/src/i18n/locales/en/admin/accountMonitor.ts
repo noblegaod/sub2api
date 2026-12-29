@@ -1,5 +1,10 @@
 export default {
   accountMonitor: {
+    health: 'Health · 10m',
+    healthRisk: 'High failure rate',
+    failedTurns: 'Failed / sampled',
+    tooFew: 'Small sample',
+    healthHint: 'Success percentage for the last 10 minutes of successful, failed or incomplete turns. Excludes cancellations, denials, rate limits and queue timeouts. Scores require 10 samples. Failure rates of 50% or more are flagged. Hidden without data.',
     linkSourceGroup: 'Dedicated CPR group',
     linkTitle: 'Connect CPR',
     linkCode: 'Paste a 5-minute CPR pairing code',
@@ -111,6 +116,8 @@ export default {
       query: "Apply",
       enable: "Enable automatic safeguards",
       limits: "Only final 503 failures reduce concurrency. Wrong answers trigger cooldown. Recovery needs fresh passes. New restrictions stop at the circuit threshold.",
+      healthGuard: 'High failure rate cooldown',
+      healthGuardHint: 'Selected non-CPR accounts only. Cool down at 50% failures over at least 10 eligible turns in 10 minutes. Reserve and circuit limits apply. Recovery requires elapsed cooldown, cleared risk and a fresh passing probe.',
       rules: "Select one enabled observe-only rule per account. Retests may consume upstream quota.",
       window: "503 window (min)",
       plus: "Plus failures",

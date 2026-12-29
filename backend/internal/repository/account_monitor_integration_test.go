@@ -81,8 +81,20 @@ func TestAccountMonitorActivityWindows(t *testing.T) {
 		require.NoError(t, err)
 	}
 	row := &service.MonitorAccount{ID: account.ID}
-	_, err := NewAccountMonitorRepository(integrationDB).ReadMonitorStats(ctx, []int64{account.ID}, map[int64]*service.MonitorAccount{account.ID: row}, at)
+	_, err := integrationDB.ExecContext(ctx, `INSERT INTO user_session_turns
+ (id,started_at,ended_at,user_id,api_key_id,account_id,model,endpoint,ip,client,transport,outcome,status,compact,dispatches,cpr)
+ SELECT gen_random_uuid(),$2::timestamptz-age*interval '1 second',$2::timestamptz-age*interval '1 second'+interval '1 second',
+  1,1,$1,'demo','/v1/responses','','API','http',outcome,status,false,'[]',false FROM (VALUES
+ (10,'success',200),(340,'success',200),(500,'failed',503),(590,'incomplete',200),
+ (30,'cancelled',499),(40,'limited',429),(50,'queue_timeout',429),(60,'rejected',400),(601,'failed',500),(-5,'failed',500)
+ ) f(age,outcome,status)`, account.ID, at)
 	require.NoError(t, err)
+	_, err = NewAccountMonitorRepository(integrationDB).ReadMonitorStats(ctx, []int64{account.ID}, map[int64]*service.MonitorAccount{account.ID: row}, at)
+	require.NoError(t, err)
+	require.NotNil(t, row.Health)
+	require.Equal(t, 4, row.Health.Samples)
+	require.Equal(t, 2, row.Health.Failures)
+	require.Equal(t, 50, row.Health.Score)
 	require.NotNil(t, row.Activity)
 	require.Equal(t, 6, row.Activity.RPM)
 	require.NotNil(t, row.Activity.Sessions)

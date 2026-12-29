@@ -80,6 +80,8 @@
           <span>{{ m('newest') }}</span>
           <button class="link" :aria-pressed="grade === 'anyBad'" @click="grade = grade === 'anyBad' ? '' : 'anyBad'">{{ m('anyBad') }} · {{ withBad }}</button>
           <button class="link" :aria-pressed="cprOnly" @click="cprOnly = !cprOnly">CPR · {{ cprCount }}</button>
+          <button class="link" data-testid="health-risk" :title="m('healthHint')" :aria-pressed="riskOnly" @click="riskOnly = !riskOnly">{{ m('healthRisk') }} · {{ accounts.filter(healthRisk).length }}</button>
+          <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.monitorHealth" :user-id="auth.user?.id" />
           <span v-if="snapshot" class="ml-auto" :title="m('snapshotTip')">{{ m('snapshot') }} · {{ date(snapshot.as_of) }}</span>
         </div>
         <div class="monitor-table max-h-[72vh] overflow-auto">
@@ -183,6 +185,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { openAIPlanTypeLabel } from '@/utils/planType'
 import { monitorRuleName, qualityStats, ruleRateKey, ruleState, roundColors as colors, monitorDate as date } from '@/utils/accountMonitor'
 import { useI18n } from 'vue-i18n'
@@ -199,6 +204,7 @@ import AccountMonitorQuota from '@/components/account/AccountMonitorQuota.vue'
 import { getMonitorLoad, getMonitorSnapshot, type MonitorLoad, type MonitorSnapshot, type MonitorAccount, type RoundState } from '@/api/admin/accountMonitor'
 
 const { t } = useI18n()
+const auth = useAuthStore()
 const m = (key: string) => t('admin.accountMonitor.' + key)
 const dialogs = ref<InstanceType<typeof AccountMonitorDialogs>>()
 const roundStates: RoundState[] = ['normal', 'degraded', 'limited', 'error', 'unknown']
@@ -245,6 +251,8 @@ const plans = computed(() => [...new Set(accounts.value.map(a => a.plan).filter(
 const route = useRoute()
 const query = ref(route?.query?.account_id ? '#' + route.query.account_id : '')
 const cprOnly = ref(false)
+const riskOnly = ref(false)
+const healthRisk = (a: MonitorAccount) => !!a.health && a.health.samples >= 10 && a.health.failures * 2 >= a.health.samples
 const cprCount = computed(() => accounts.value.filter(a => a.cpr_quota).length)
 const withBad = computed(() => accounts.value.filter(a => qualityStats(a.rules, 'rate').bad).length)
 const rates = computed(() => {
@@ -284,13 +292,14 @@ function matchesStatus(a: MonitorAccount) {
   }
 }
 const filtered = computed(() => accounts.value.filter(a =>
+  (!riskOnly.value || healthRisk(a)) &&
   (!cprOnly.value || a.cpr_quota) &&
   (/^#\d+$/.test(query.value) ? query.value === '#' + a.id : !query.value || [a.name, '#' + a.id, ...a.rules.map(r => monitorRuleName(r, t))].some(text => text.toLowerCase().includes(query.value.toLowerCase()))) &&
   (!group.value || a.groups.some(g => g.id === group.value)) &&
   (!plan.value || (plan.value === ':paid' ? isPaid(a) : plan.value === a.plan)) &&
   matchesStatus(a) && matchesGrade(a)
 ))
-const sortKeys = ['id', 'account', 'plan', 'available', 'load', 'queue', 'used_5h', 'used_7d', 'rate', 'probeRate', 'results', 'ttft3', 'ttft15', 'ttft150', 'recent', 'expires', 'errors'] as const
+const sortKeys = ['id', 'account', 'plan', 'health', 'available', 'load', 'queue', 'used_5h', 'used_7d', 'rate', 'probeRate', 'results', 'ttft3', 'ttft15', 'ttft150', 'recent', 'expires', 'errors'] as const
 const sortKey = ref<typeof sortKeys[number]>('id')
 const desc = ref(false)
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
@@ -298,6 +307,7 @@ function sortValue(a: MonitorAccount) {
   switch (sortKey.value) {
     case 'id': return a.id
     case 'account': return a.name
+    case 'health': return a.health && a.health.samples >= 10 ? a.health.score : null
     case 'plan': return planLabel(a.plan) || null
     case 'available': return Number(!!a.unavailable)
     case 'load': return load.value[a.id]?.active
@@ -324,6 +334,7 @@ const sorted = computed(() => filtered.value.map(account => ({ account, value: s
   return (desc.value ? -diff : diff) || a.account.id - b.account.id
 }).map(item => item.account))
 function reset() {
+  riskOnly.value = false
   cprOnly.value = false
   sortKey.value = 'id'
   desc.value = false
@@ -337,7 +348,7 @@ function showLinked(id: number) {
 }
 const pages = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize)))
 const rows = computed(() => sorted.value.slice((page.value - 1) * pageSize, page.value * pageSize))
-watch([query, cprOnly, group, plan, status, grade, sortKey, desc], () => { page.value = 1 })
+watch([query, cprOnly, riskOnly, group, plan, status, grade, sortKey, desc], () => { page.value = 1 })
 watch(pages, n => { page.value = Math.min(page.value, n) })
 const available = computed(() => filtered.value.filter(a => !a.unavailable))
 const covered = computed(() => filtered.value.filter(a => a.rules.some(r => r.enabled)).length)

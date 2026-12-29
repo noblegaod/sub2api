@@ -73,6 +73,32 @@ func TestAccountMonitorProjectionAndScope(t *testing.T) {
 	require.ErrorIs(t, err, ErrObserverScope)
 }
 
+func TestAccountMonitorHealthGuard(t *testing.T) {
+	now := time.Now()
+	p := DefaultMonitorPolicy()
+	p.Enabled = true
+	signals := []MonitorSignal{{Limit: 10, Health: &MonitorHealth{Samples: 10, Failures: 5}}, {Limit: 10}, {Limit: 10}}
+	require.Equal(t, "normal", p.Decide(signals, now)[0].Phase, "existing policies must opt in")
+	p.HealthGuard = true
+	first := p.Decide(signals, now)[0]
+	require.Equal(t, "cooldown", first.Phase)
+	require.Equal(t, "health", first.Reason)
+	require.Equal(t, "breaker", p.Decide(signals[:1], now)[0].Reason)
+	signals[0].Guard = first.MonitorGuard
+	later := now.Add(20 * time.Minute)
+	signals[0].Rounds = []MonitorRound{{ID: 2, At: later, Status: "normal"}}
+	require.Equal(t, "cooldown", p.Decide(signals, later)[0].Phase, "a fresh pass cannot override ongoing failures")
+	signals[0].Health = nil
+	require.Equal(t, "recovering", p.Decide(signals, later)[0].Phase)
+	signals[0].Guard = MonitorGuard{}
+	signals[0].Rounds = nil
+	signals[0].Health = &MonitorHealth{Samples: 9, Failures: 9}
+	require.Equal(t, "normal", p.Decide(signals, now)[0].Phase)
+	signals[0].Health = &MonitorHealth{Samples: 10, Failures: 5}
+	signals[0].CPR = true
+	require.Equal(t, "normal", p.Decide(signals, now)[0].Phase, "CPR owns its own health")
+}
+
 func TestAccountMonitorGuard(t *testing.T) {
 	now := time.Now()
 	p := DefaultMonitorPolicy()

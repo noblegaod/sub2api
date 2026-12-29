@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
+import { createPinia } from 'pinia'
 import AccountMonitorView from '../AccountMonitorView.vue'
 import AccountQualityHistory from '@/components/account/AccountQualityHistory.vue'
 import zh from '@/i18n/locales/zh/admin/accountMonitor'
@@ -13,6 +14,7 @@ vi.mock('@/api/admin/accountMonitor', () => ({ getMonitorSnapshot: vi.fn(), getM
 vi.mock('@/api/admin/accountQuality', () => ({ runQualityPlan: vi.fn() }))
 vi.mock('@/api/admin/scheduledTests', () => ({ getResult: vi.fn() }))
 vi.mock('@/stores', () => ({ useAppStore: () => ({ showSuccess: vi.fn(), showError: vi.fn() }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 } }) }))
 vi.mock('@/components/account/AccountLifecycleDetailModal.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
 vi.mock('@/components/admin/operations/SmartOpsPageHeader.vue', () => ({ default: { template: '<header><slot name="actions"/></header>' } }))
@@ -28,7 +30,7 @@ const example: MonitorAccount = {
 }
 function open() {
   const i18n = createI18n({ legacy: false, locale: 'zh', messages: { zh: { admin: zh } } })
-  return mount(AccountMonitorView, { global: { plugins: [i18n], stubs: { RouterLink: true } } })
+  return mount(AccountMonitorView, { global: { plugins: [i18n, createPinia()], stubs: { RouterLink: { template: '<a><slot /></a>' } } } })
 }
 
 describe('Account monitor', () => {
@@ -44,6 +46,24 @@ describe('Account monitor', () => {
     vi.useRealTimers()
     vi.restoreAllMocks()
     vi.clearAllMocks()
+  })
+
+  it('ranks measured health before missing data and filters out small samples', async () => {
+    vi.mocked(getMonitorSnapshot).mockResolvedValueOnce({ as_of: now, errors: [], accounts: [
+      example,
+      { ...example, id: 11, name: 'beta', health: { samples: 10, failures: 5, score: 50 } },
+      { ...example, id: 12, name: 'small', health: { samples: 2, failures: 2, score: 0 } }
+    ] })
+    const wrapper = open()
+    await flushPromises()
+    await wrapper.get('select[aria-label="排序字段"]').setValue('health')
+    expect(wrapper.findAll('tbody tr')[0].text()).toContain('beta')
+    expect(wrapper.get('tbody').text()).toContain('50 / 100')
+    expect(wrapper.get('tbody').text()).toContain('样本不足')
+    await wrapper.get('[data-testid="health-risk"]').trigger('click')
+    expect(wrapper.findAll('tbody tr')).toHaveLength(1)
+    expect(wrapper.get('tbody').text()).toContain('beta')
+    wrapper.unmount()
   })
 
   it('counts only conclusive rounds and distinguishes a missing CPR window from zero', async () => {

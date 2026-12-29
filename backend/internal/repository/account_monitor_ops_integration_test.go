@@ -13,6 +13,48 @@ import (
 	"time"
 )
 
+func TestAccountMonitorHealthGuardExemptsCPR(t *testing.T) {
+	ctx := context.Background()
+	r := NewAccountMonitorRepository(integrationDB)
+	old, err := r.GetMonitorPolicy(ctx)
+	require.NoError(t, err)
+	p := service.DefaultMonitorPolicy()
+	p.Revision, p.Enabled, p.HealthGuard = old.Revision, true, true
+	var ids []int64
+	for i := range 3 {
+		a := mustCreateAccount(t, integrationEntClient, &service.Account{
+			Name: uuid.NewString(), Platform: "openai", Type: "apikey", Status: "active", Concurrency: 10, Schedulable: true,
+			Extra: map[string]any{"openai_cpr_user_routing": i == 1},
+		})
+		ids = append(ids, a.ID)
+		var plan int64
+		require.NoError(t, integrationDB.QueryRow(`INSERT INTO scheduled_test_plans(account_id,model_id,pelican_config,updated_at)
+ VALUES ($1,'m','{"quality":{"action":"observe_only"}}',now()-interval '1 hour') RETURNING id`, a.ID).Scan(&plan))
+		p.Plans = append(p.Plans, plan)
+		if i < 2 {
+			_, err = integrationDB.Exec(`INSERT INTO user_session_turns
+ (id,started_at,ended_at,user_id,api_key_id,account_id,model,endpoint,ip,client,transport,outcome,status,compact,dispatches,cpr)
+ SELECT gen_random_uuid(),now()-interval '1 minute',now(),1,1,$1,'m','/v1/responses','','API','http','failed',500,false,'[]',$2
+ FROM generate_series(1,10)`, a.ID, i == 1)
+			require.NoError(t, err)
+		}
+	}
+	require.NoError(t, r.SaveMonitorPolicy(ctx, p))
+	t.Cleanup(func() {
+		old.Revision++
+		require.NoError(t, r.SaveMonitorPolicy(ctx, old))
+	})
+	require.NoError(t, r.RunMonitorGuard(ctx))
+	for i, want := range []string{"cooldown", "normal", "normal"} {
+		var phase string
+		require.NoError(t, integrationDB.QueryRow("SELECT phase FROM account_monitor_guard WHERE account_id=$1", ids[i]).Scan(&phase))
+		require.Equal(t, want, phase)
+	}
+	var reason string
+	require.NoError(t, integrationDB.QueryRow("SELECT reason FROM account_monitor_actions WHERE account_id=$1 AND phase='cooldown'", ids[0]).Scan(&reason))
+	require.Equal(t, "health", reason)
+}
+
 func TestAccountMonitorOperations(t *testing.T) {
 	ctx := context.Background()
 	r := NewAccountMonitorRepository(integrationDB)

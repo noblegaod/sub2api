@@ -8,6 +8,8 @@ import (
 )
 
 type MonitorPolicy struct {
+	HealthGuard bool `json:"health_guard"`
+
 	Revision int64              `json:"revision"`
 	Enabled  bool               `json:"enabled"`
 	Plans    []int64            `json:"plans"`
@@ -94,6 +96,8 @@ type MonitorGuard struct {
 	LastRound int64      `json:"last_round"`
 }
 type MonitorSignal struct {
+	Health          *MonitorHealth
+	CPR             bool
 	Guard           MonitorGuard
 	Groups          []int64
 	Tier            string
@@ -153,6 +157,9 @@ func (p MonitorPolicy) Decide(signals []MonitorSignal, now time.Time) []MonitorD
 		case state == "degraded" && streak >= p.Fail && (fresh || old == "watch"):
 			d.Phase = "cooldown"
 			d.Reason = "quality"
+		case p.Enabled && p.HealthGuard && !s.CPR && s.Health != nil && s.Health.AtRisk():
+			d.Phase = "cooldown"
+			d.Reason = "health"
 		case old == "cooldown":
 			if elapsed && state == "normal" && streak >= p.Pass {
 				d.Phase = "recovering"

@@ -72,6 +72,7 @@ func (r *accountMonitorRepository) SaveMonitorPolicy(ctx context.Context, p serv
 
 func monitorSignals(ctx context.Context, tx *sql.Tx, p service.MonitorPolicy, now time.Time) ([]service.MonitorSignal, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT a.id,p.id,a.concurrency,COALESCE(a.extra->>'chatgpt_plan_type',a.extra->>'plan_type',a.extra->>'subscription_tier',a.extra->>'subscription_plan',a.extra->>'tier',a.credentials->>'plan_type',''),
+ coalesce(a.extra->>'openai_cpr_user_routing'='true',false) OR coalesce(a.extra->>'openai_cpr_session_headers'='true',false),
  ARRAY(SELECT group_id FROM account_groups WHERE account_id=a.id),
  (SELECT count(*) FROM account_monitor_503 WHERE account_id=a.id AND occurred_at>=$2 AND outcome='failed'),
  coalesce(g.phase,'normal'),coalesce(g.changed_at,now()),g.last_test,coalesce(g.last_round,0)
@@ -92,7 +93,7 @@ func monitorSignals(ctx context.Context, tx *sql.Tx, p service.MonitorPolicy, no
 	for rows.Next() {
 		var x service.MonitorSignal
 		g := &x.Guard
-		if err = rows.Scan(&g.AccountID, &g.PlanID, &x.Limit, &x.Tier, pq.Array(&x.Groups), &x.Failures, &g.Phase, &g.Changed, &g.LastTest, &g.LastRound); err != nil {
+		if err = rows.Scan(&g.AccountID, &g.PlanID, &x.Limit, &x.Tier, &x.CPR, pq.Array(&x.Groups), &x.Failures, &g.Phase, &g.Changed, &g.LastTest, &g.LastRound); err != nil {
 			return nil, err
 		}
 		list = append(list, x)
@@ -129,10 +130,16 @@ func (r *accountMonitorRepository) RunMonitorGuard(ctx context.Context) error {
 			return err
 		}
 		if len(ids) > 0 {
+			if p.HealthGuard {
+				if err = monitorHealth(ctx, tx, ids, accounts, now); err != nil {
+					return err
+				}
+			}
 			if err = monitorRounds(ctx, tx, ids, accounts, now); err != nil {
 				return err
 			}
 			for i, x := range signals {
+				signals[i].Health = accounts[x.Guard.AccountID].Health
 				for _, rule := range accounts[x.Guard.AccountID].Rules {
 					if rule.ID == x.Guard.PlanID {
 						signals[i].Rounds = rule.Rounds

@@ -29,9 +29,12 @@ import (
 // buildFullAdminRouteTree, Route/UnclassifiedAdminRoutes and the injected-route
 // regression. This fork checks existing authorization; it does not adopt the
 // source's machine allowlist or its prefix-based classification fallback.
-func policyAdminAuth(c *gin.Context) { c.Next() }
-func policyUserAuth(c *gin.Context)  { c.Next() }
-func policyStepUp(c *gin.Context)    { c.Next() }
+func policyAdminAuth(c *gin.Context) {
+	c.Set(string(middleware.ContextKeyUserRole), service.RoleAdmin)
+	c.Next()
+}
+func policyUserAuth(c *gin.Context) { c.Next() }
+func policyStepUp(c *gin.Context)   { c.Next() }
 
 // Populate all handler pointers, including optional features. New optional
 // handlers cannot silently disappear from coverage just because a fixture was

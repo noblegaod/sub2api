@@ -1,5 +1,18 @@
 # Explicit reviewed route contracts; see ../admin-route-policy.md. No wildcard or generated-update mode.
 # method	gin_path	class	auth	step_up	observer_admission	full_key_admission	restricted_permissions
+GET	/api/v1/admin/account-lifecycle	read	admin	none	false	true	-
+GET	/api/v1/admin/account-lifecycle/:id	read	admin	none	false	true	-
+GET	/api/v1/admin/account-lifecycle/:id/events	read	admin	none	false	true	-
+PATCH	/api/v1/admin/account-lifecycle/:id/profile	write	admin	none	false	true	-
+POST	/api/v1/admin/account-lifecycle/sync	write	admin	none	false	true	-
+GET	/api/v1/admin/account-monitor/analysis	read	admin	none	false	true	-
+GET	/api/v1/admin/account-monitor/dashboard	read	admin	none	false	true	-
+GET	/api/v1/admin/account-monitor/history/:id	read	admin	none	false	true	-
+POST	/api/v1/admin/account-monitor/jobs	write	admin	route	false	true	-
+GET	/api/v1/admin/account-monitor/live	read	admin	none	false	true	-
+GET	/api/v1/admin/account-monitor/report	read	admin	none	false	true	-
+GET	/api/v1/admin/account-monitor/settings	read	admin	none	false	true	-
+PUT	/api/v1/admin/account-monitor/settings	write	admin	route	false	true	-
 PUT	/api/v1/admin/account-ops/accounts/:id/balance-notification	write	admin	none	false	true	-
 POST	/api/v1/admin/account-ops/accounts/:id/balance/refresh	write	admin	none	false	true	-
 PUT	/api/v1/admin/account-ops/accounts/:id/lifecycle	write	admin	none	false	true	-
@@ -155,6 +168,7 @@ POST	/api/v1/admin/accounts/bulk-update	write	admin	none	true	true	accounts.mode
 POST	/api/v1/admin/accounts/check-mixed-channel	write	admin	none	true	true	-
 GET	/api/v1/admin/accounts/concurrency-summary	read	admin	none	false	true	-
 POST	/api/v1/admin/accounts/cookie-auth	write	admin	none	true	true	-
+POST	/api/v1/admin/accounts/cpr-link	secret	admin	none	false	true	-
 GET	/api/v1/admin/accounts/data	secret	admin	route	true	true	-
 POST	/api/v1/admin/accounts/data	secret	admin	none	true	true	-
 POST	/api/v1/admin/accounts/exchange-code	write	admin	none	true	true	-
@@ -832,6 +846,7 @@ PUT	/api/v1/admin/user-attributes/:id	write	admin	none	false	true	-
 POST	/api/v1/admin/user-attributes/batch	write	admin	none	false	true	-
 PUT	/api/v1/admin/user-attributes/reorder	write	admin	none	false	true	-
 GET	/api/v1/admin/user-recharges	read	admin	none	false	true	-
+GET	/api/v1/admin/user-sessions	read	admin	none	false	true	-
 GET	/api/v1/admin/users	read	admin	none	false	true	users.read
 POST	/api/v1/admin/users	dangerous	admin	handler	false	true	-
 DELETE	/api/v1/admin/users/:id	dangerous	admin	none	false	true	-

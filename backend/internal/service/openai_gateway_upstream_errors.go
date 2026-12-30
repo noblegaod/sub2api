@@ -982,6 +982,9 @@ func (s *OpenAIGatewayService) handleErrorResponse(
 
 	MarkResponseCommitted(c)
 
+	if s.writeCPRRouteError(c, account, resp, body) {
+		return nil, fmt.Errorf("CPR route failed: %d", resp.StatusCode)
+	}
 	// 上游 400 是确定性的请求错误：同一份请求体换账号、重试多少次都会失败。归一成
 	// 502 upstream_error 会让下游网关把它当成可重试的上游故障反复重放（#5479 实测
 	// 30 个失败请求被放大成 60 次上游调用），同时抹掉客户端定位问题所需的 code/param。

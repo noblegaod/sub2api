@@ -1,9 +1,41 @@
 export default {
     ops: {
+      trace: {
+        view: 'View {count} upstream errors for {label}',
+        snapshot: '{count} errors in snapshot',
+        merge: 'Group consecutive errors',
+        groups: '{count} groups · Matching errors within 10 seconds for the same user, key, account and model show the latest event.',
+        expand: 'View {count} events',
+        back: 'Back to groups',
+        search: 'Search request ID, upstream ID, code or cause',
+        retention: 'Retained logs can differ from the lifecycle snapshot.',
+        failed: 'Could not load error details. Please retry.',
+        attempts: 'This request recorded {count} upstream error events. Separate client requests are not included.',
+        requestId: 'Upstream request ID (click to copy)',
+        channel: 'Check channel settings',
+        causes: {
+          identity: 'CPR outbound identity does not match the original binding',
+          capability: 'Unsupported model or capability on this route',
+          noProvider: 'No available provider',
+          connection: 'CPR could not communicate with the upstream',
+          firstOutput: 'Timed out waiting for the first meaningful output',
+          quota: 'The bound account has exhausted its quota',
+          session: 'Session busy or binding lookup unavailable'
+        },
+        tips: {
+          identity: 'Check the original egress proxy and client identity in CPR. A new conversation still uses the same binding when routing by user. Restore the original identity to resume.',
+          capability: 'Check the Sub2API model mapping and the models and features enabled for this CPR group. Choose a supported model or remove unsupported features.',
+          noProvider: 'Check groups assigned to the CPR client key, account status and quota.',
+          connection: 'Look up the request ID in CPR to check connection stage, egress proxy and send state. If sent, verify the outcome before retrying.',
+          firstOutput: 'Check the queue and first output latency in CPR. If the request was sent, check its outcome before submitting it again.',
+          quota: 'Check the bound account quota and reset time in CPR. Keep the shared relay available.',
+          session: 'Check queued and in-flight requests for the session and the CPR route store.'
+        }
+      },
       wsPool: {
         title: 'OpenAI WebSocket pool',
         unavailable: 'No WebSocket pool data.',
-        scope: 'Totals for this process reset on restart. Dashboard filters do not apply.',
+        scope: 'This process only counts its own upstream WebSocket pool. A CPR HTTP bridge can accept client WebSockets without using this pool. Connections opened by CPR are not counted here. Totals reset on restart and ignore dashboard filters.',
         utilization: 'Background use',
         unused: 'Closed unused',
         reuse: 'Foreground reuse',

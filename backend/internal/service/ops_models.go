@@ -23,9 +23,10 @@ type OpsSystemLog struct {
 }
 
 type OpsErrorLog struct {
-	CollapsedCount int64     `json:"collapsed_count,omitempty"`
-	ID             int64     `json:"id"`
-	CreatedAt      time.Time `json:"created_at"`
+	Trace          *OpsUpstreamTrace `json:"upstream_trace,omitempty"`
+	CollapsedCount int64             `json:"collapsed_count,omitempty"`
+	ID             int64             `json:"id"`
+	CreatedAt      time.Time         `json:"created_at"`
 
 	// Standardized classification
 	// - phase: request|auth|account_auth|routing|upstream|network|internal
@@ -102,7 +103,23 @@ type OpsErrorLogDetail struct {
 	APIKeyPrefix string `json:"api_key_prefix,omitempty"`
 }
 
+// OpsUpstreamTrace is the bounded diagnostic shown on admin error rows.
+type OpsUpstreamTrace struct {
+	Reason         string `json:"reason,omitempty"`
+	Code           string `json:"code,omitempty"`
+	CPR            bool   `json:"cpr,omitempty"`
+	RepeatCount    int64  `json:"repeat_count,omitempty"`
+	Attempts       int    `json:"attempts,omitempty"`
+	RecordedStatus int    `json:"recorded_status,omitempty"`
+	Diagnosis      string `json:"diagnosis,omitempty"`
+}
+
 type OpsErrorLogFilter struct {
+	UpstreamTrace   bool
+	CollapseRepeats bool
+	RepeatOf        int64
+	LifecycleBucket string
+
 	UsageInsights bool
 	BalanceMode   string // server-resolved: hide, collapse, or empty (show all)
 	// InsightsOnly is internal: reuse the report aggregation without fetching

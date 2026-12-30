@@ -926,7 +926,27 @@ export interface OpsSystemLogSinkHealth {
   last_error?: string
 }
 
+export type LifecycleErrorScope = {
+  accountId: number
+  accountName: string
+  bucket: 'all' | '401' | '403' | '429' | '503' | '5xx' | 'other'
+  label: string
+  count: number
+  start: string
+  end: string
+  lifetime: boolean
+}
+
 export interface OpsErrorLog {
+  upstream_trace?: {
+    reason?: string
+    code?: string
+    cpr?: boolean
+    repeat_count?: number
+    attempts?: number
+    recorded_status?: number
+    diagnosis?: 'capability' | 'noProvider' | 'connection' | 'session' | 'identity' | 'quota' | 'firstOutput'
+  }
   collapsed_count?: number
   id: number
   created_at: string
@@ -1157,6 +1177,12 @@ export async function getOpenAITokenStats(
 export type OpsErrorListView = 'errors' | 'excluded' | 'all'
 
 export type OpsErrorListQueryParams = {
+  lifecycle_bucket?: LifecycleErrorScope['bucket']
+  lifecycle_all?: '1'
+  start_date?: string
+  end_date?: string
+  trace_mode?: 'grouped' | 'raw' | 'events'
+  repeat_of?: number
   report_key?: string
   reason_key?: string
   error_code?: string

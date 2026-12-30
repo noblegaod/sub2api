@@ -98,13 +98,7 @@ export interface ReportedHeaderGroup {
   headers: Array<{ name: string; value: string }>
 }
 
-/**
- * 从错误记录的上游事件里提取"身份上报请求头"（账号请求头覆写变量实际发出的值）。
- * 同一账号、内容相同的多次尝试合并为一组；没有上报时返回空数组。
- */
-export function extractReportedHeaderGroups(
-  upstreamErrors: string | null | undefined
-): ReportedHeaderGroup[] {
+export function parseUpstreamEvents(upstreamErrors?: string | null): OpsUpstreamErrorEvent[] {
   const text = String(upstreamErrors || '').trim()
   if (!text) return []
   let events: unknown
@@ -114,10 +108,14 @@ export function extractReportedHeaderGroups(
     return []
   }
   if (!Array.isArray(events)) return []
+  return events.filter(item => item && typeof item === 'object' && !Array.isArray(item))
+}
 
+/** 同一账号、内容相同的多次上报合并为一组。 */
+export function extractReportedHeaderGroups(upstreamErrors?: string | null): ReportedHeaderGroup[] {
   const groups: ReportedHeaderGroup[] = []
   const seen = new Set<string>()
-  for (const raw of events as Array<OpsUpstreamErrorEvent | null>) {
+  for (const raw of parseUpstreamEvents(upstreamErrors)) {
     const reported = raw?.reported_headers
     if (!raw || !reported || typeof reported !== 'object' || Array.isArray(reported)) continue
     const headers = Object.entries(reported)

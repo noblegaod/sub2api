@@ -541,6 +541,10 @@ func (h *OpsHandler) ListUpstreamErrors(c *gin.Context) {
 		filter.StatusCodes = out
 	}
 
+	if err := applyOpsUpstreamTraceFilters(c, filter); err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
 	applyOpsErrorSortParams(c, filter)
 
 	result, err := h.opsService.GetErrorLogs(c.Request.Context(), filter)

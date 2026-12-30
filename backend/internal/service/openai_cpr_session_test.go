@@ -162,6 +162,73 @@ func TestOpenAICPRDoesNotReplayResetOrProtocolError(t *testing.T) {
 	}
 }
 
+func TestOpenAICPRRouteIdentityDiagnosis(t *testing.T) {
+	trace := OpsUpstreamTrace{CPR: true, Code: "session_outbound_identity_mismatch"}
+	trace.PrepareForDisplay(http.StatusBadRequest)
+	require.Equal(t, "identity", trace.Diagnosis)
+	other := OpsUpstreamTrace{Code: trace.Code}
+	other.PrepareForDisplay(http.StatusBadRequest)
+	require.Empty(t, other.Diagnosis)
+}
+
+func TestOpenAICPRRouteErrorContract(t *testing.T) {
+	for _, tc := range []struct {
+		name, body   string
+		status, want int
+	}{
+		{"capability", `{"error":{"code":"no_available_provider","type":"server_error","message":"The gateway cannot select a provider for this model and the requested capabilities.","extra":"private-diagnostic"}}`, 503, 400},
+		{"transport", `{"error":{"code":"upstream_unavailable","type":"server_error","message":"Communication with the upstream service failed.","extra":"private-diagnostic"}}`, 502, 502},
+		{"unavailable", `{"error":{"code":"no_available_provider","type":"server_error","message":"The gateway has no available provider for this request."}}`, 503, 503},
+	} {
+		for _, pass := range []bool{false, true} {
+			name := tc.name
+			if pass {
+				name += "_passthrough"
+			}
+			t.Run(name, func(t *testing.T) {
+				upstream := &openAIResetRetryUpstream{responses: []*http.Response{newJSONResponse(tc.status, tc.body)}}
+				c, rec, body, svc := newOpenAIResetRetryForward(t, upstream, nil)
+				c.Set("api_key", &APIKey{ID: 7, UserID: 42})
+				svc.cfg.Security.URLAllowlist.Enabled = false
+				account := newOpenAIImageGenerationControlTestAccount()
+				account.GroupIDs = nil
+				account.Credentials["base_url"] = "https://cpr.example.test/v1"
+				account.Extra = map[string]any{OpenAICPRSessionHeadersKey: true, OpenAICPRUserRoutingKey: true, "openai_passthrough": pass}
+				_, err := svc.Forward(c.Request.Context(), c, account, body)
+				require.Error(t, err)
+				require.Len(t, upstream.requests, 1, "forward: %v", err)
+				require.Equal(t, tc.want, rec.Code)
+				require.Equal(t, tc.status, c.GetInt(OpsUpstreamStatusCodeKey))
+				require.Contains(t, rec.Body.String(), extractUpstreamErrorCode([]byte(tc.body)))
+				require.NotContains(t, rec.Body.String(), "private-diagnostic")
+				if tc.want == 400 {
+					require.Equal(t, "false", rec.Header().Get("X-Should-Retry"))
+					require.Empty(t, rec.Header().Get("Retry-After"))
+				} else {
+					require.Equal(t, "5", rec.Header().Get("Retry-After"))
+				}
+			})
+		}
+	}
+}
+
+func TestCPRRouteErrorIsScopedAndDoesNotRestartCommittedSSE(t *testing.T) {
+	c, rec, _, svc := newOpenAIResetRetryForward(t, &openAIResetRetryUpstream{}, nil)
+	account := newOpenAIImageGenerationControlTestAccount()
+	account.Credentials["base_url"] = "https://cpr.example.test/v1"
+	body := []byte(`{"error":{"code":"no_available_provider","message":"No eligible provider is available for the requested API endpoint."}}`)
+	resp := newJSONResponse(503, string(body))
+	require.False(t, svc.writeCPRRouteError(c, account, resp, body))
+	account.Extra = map[string]any{OpenAICPRSessionHeadersKey: true, OpenAICPRUserRoutingKey: true}
+	c.Header("Content-Type", "text/event-stream")
+	c.Writer.WriteHeaderNow()
+	require.True(t, svc.writeCPRRouteError(c, account, resp, body))
+	require.Equal(t, 200, rec.Code)
+	require.Contains(t, rec.Body.String(), "response.failed")
+	require.Contains(t, rec.Body.String(), "no_available_provider")
+	require.Empty(t, rec.Header().Get("Retry-After"))
+}
+
 func TestOpenAICPRRefreshOwner(t *testing.T) {
 	ctx := context.Background()
 	reauth, reader, repo, _, _, _ := newReauthTestService("acct-1")

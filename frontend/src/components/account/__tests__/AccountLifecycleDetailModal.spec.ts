@@ -9,6 +9,9 @@ import { getUserBreakdown } from '@/api/admin/dashboard'
 const showSuccessMock = vi.fn()
 const showErrorMock = vi.fn()
 
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: null }) }))
+vi.mock('@/components/common/NewFeatureBadge.vue', () => ({ default: { template: '<span />' } }))
+
 vi.mock('@/stores', () => ({
   useAppStore: () => ({
     showSuccess: showSuccessMock,

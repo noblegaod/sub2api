@@ -5,6 +5,7 @@
  */
 export const NEW_FEATURE_NOTICES = {
   createUserSubscriptions: 'create-user-subscriptions-v1',
+  upstreamTrace: 'account-upstream-error-trace-v1',
   openaiPoolMetrics: 'openai-ws-pool-metrics-20261229',
   monitorHealth: 'account-monitor-health-20261229',
   profitReconciliation: 'profit-reconciliation-v1',

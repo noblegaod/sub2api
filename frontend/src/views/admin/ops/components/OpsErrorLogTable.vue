@@ -126,16 +126,16 @@
         </template>
 
         <template #cell-message="{ row }">
-          <span v-if="row.collapsed_count" class="block text-sm font-semibold text-amber-700 dark:text-amber-300">{{ t('errorInsights.collapsed', { count: row.collapsed_count }) }}</span>
-          <span v-if="balanceErrorSource(row)" class="block text-sm font-medium text-amber-700 dark:text-amber-300" data-testid="balance-source">
-            {{ t(`admin.ops.balanceError.${balanceErrorSource(row)}`) }}
-          </span>
-          <span
-            v-if="row.message"
-            class="block max-w-[280px] truncate text-sm text-gray-600 dark:text-gray-400"
-            :title="row.message"
-          >{{ formatSmartMessage(row.message) || '-' }}</span>
-          <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
+          <OpsUpstreamReason v-if="row.upstream_trace" :row="row" @expand="emit('expandRepeats', row.id)" @open="emit('openErrorDetail', row.id)" />
+          <template v-else>
+            <span v-if="row.collapsed_count" class="block text-sm font-semibold text-amber-700 dark:text-amber-300">{{ t('errorInsights.collapsed', { count: row.collapsed_count }) }}</span>
+            <span v-if="balanceErrorSource(row)" class="block text-sm font-medium text-amber-700 dark:text-amber-300" data-testid="balance-source">
+              {{ t(`admin.ops.balanceError.${balanceErrorSource(row)}`) }}
+            </span>
+            <span class="block max-w-[280px] truncate text-sm text-gray-600 dark:text-gray-400" :title="row.message">
+              {{ row.message ? formatSmartMessage(row.message) || '-' : '-' }}
+            </span>
+          </template>
         </template>
 
         <template #cell-user_agent="{ row }">
@@ -194,6 +194,7 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import IpGeoCell from '@/components/common/IpGeoCell.vue'
 import IpGeoBatchToolbar from '@/components/common/IpGeoBatchToolbar.vue'
+import OpsUpstreamReason from './OpsUpstreamReason.vue'
 import type { OpsErrorLog } from '@/api/admin/ops'
 import type { Column } from '@/components/common/types'
 import { getSeverityClass, formatDateTime } from '../utils/opsFormatters'
@@ -310,6 +311,7 @@ interface Props {
 }
 
 interface Emits {
+  (e: 'expandRepeats', id: number): void
   (e: 'openErrorDetail', id: number): void
   (e: 'update:page', value: number): void
   (e: 'update:pageSize', value: number): void

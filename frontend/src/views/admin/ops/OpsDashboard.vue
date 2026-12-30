@@ -39,8 +39,6 @@
         @exit-fullscreen="exitFullscreen"
       />
 
-      <OpsWSPoolMetrics v-if="opsEnabled && overview?.ws_pool" :pool="overview.ws_pool" :user-id="auth.user?.id" />
-
       <!-- Row: Concurrency + Throughput -->
       <div v-if="opsEnabled && !(loading && !hasLoadedOnce)" class="grid grid-cols-1 gap-6 lg:grid-cols-4">
         <div class="lg:col-span-1 min-h-[360px]">
@@ -107,6 +105,8 @@
         :platform-filter="platform"
         :refresh-token="dashboardRefreshToken"
       />
+
+      <OpsWSPoolMetrics v-if="opsEnabled && overview?.ws_pool" :pool="overview.ws_pool" :user-id="auth.user?.id" />
 
       <!-- Settings Dialog (hidden in fullscreen mode) -->
       <template v-if="!isFullscreen">

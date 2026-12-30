@@ -251,6 +251,9 @@ func (r *opsRepository) ListErrorLogs(ctx context.Context, filter *service.OpsEr
 
 	where, args := buildOpsErrorLogsWhere(filter)
 	prefix, source, listWhere, countColumn := opsErrorListSource(filter, where)
+	if filter.CollapseRepeats || filter.RepeatOf > 0 {
+		prefix, source, listWhere, countColumn = opsUpstreamBursts(filter, where, &args)
+	}
 	countSQL := prefix + "SELECT COUNT(*) FROM " + source + " " + listWhere
 	var insights *service.OpsErrorInsights
 	if filter.UsageInsights {
@@ -308,7 +311,7 @@ SELECT
   COALESCE(e.user_agent, ''),
   e.request_type,
   COALESCE(ak.name, ''),
-  ak.deleted_at
+  ak.deleted_at` + opsTraceColumns(filter.UpstreamTrace) + `
 FROM ` + source + `
 LEFT JOIN accounts a ON e.account_id = a.id
 LEFT JOIN groups g ON e.group_id = g.id
@@ -343,7 +346,7 @@ LIMIT $` + itoa(len(args)+1) + ` OFFSET $` + itoa(len(args)+2)
 		var requestType sql.NullInt64
 		var apiKeyName string
 		var apiKeyDeletedAt sql.NullTime
-		if err := rows.Scan(
+		fields := []any{
 			&item.CollapsedCount,
 			&item.ID,
 			&item.CreatedAt,
@@ -380,8 +383,16 @@ LIMIT $` + itoa(len(args)+1) + ` OFFSET $` + itoa(len(args)+2)
 			&requestType,
 			&apiKeyName,
 			&apiKeyDeletedAt,
-		); err != nil {
+		}
+		if filter.UpstreamTrace {
+			item.Trace = &service.OpsUpstreamTrace{}
+			fields = append(fields, &item.Trace.Reason, &item.Trace.Code, &item.Trace.CPR, &item.Trace.Attempts, &item.Trace.RecordedStatus)
+		}
+		if err := rows.Scan(fields...); err != nil {
 			return nil, err
+		}
+		if filter.CollapseRepeats && item.Trace != nil {
+			item.Trace.RepeatCount, item.CollapsedCount = item.CollapsedCount, 0
 		}
 		if resolvedAt.Valid {
 			t := resolvedAt.Time
@@ -393,6 +404,9 @@ LIMIT $` + itoa(len(args)+1) + ` OFFSET $` + itoa(len(args)+2)
 		}
 		item.ResolvedByUserName = resolvedByName
 		item.StatusCode = int(statusCode.Int64)
+		if item.Trace != nil {
+			item.Trace.PrepareForDisplay(item.StatusCode)
+		}
 		if clientIP.Valid {
 			s := clientIP.String
 			item.ClientIP = &s
@@ -492,7 +506,7 @@ SELECT
   e.time_to_first_token_ms,
   COALESCE(e.api_key_prefix, ''),
   COALESCE(ak.name, ''),
-  ak.deleted_at
+  ak.deleted_at` + opsTraceColumns(true) + `
 FROM ops_error_logs e
 LEFT JOIN users u ON e.user_id = u.id
 LEFT JOIN accounts a ON e.account_id = a.id
@@ -502,6 +516,7 @@ WHERE e.id = $1
 LIMIT 1`
 
 	var out service.OpsErrorLogDetail
+	var trace service.OpsUpstreamTrace
 	var statusCode sql.NullInt64
 	var upstreamStatusCode sql.NullInt64
 	var resolvedAt sql.NullTime
@@ -567,12 +582,17 @@ LIMIT 1`
 		&out.APIKeyPrefix,
 		&detailAPIKeyName,
 		&detailAPIKeyDeletedAt,
+		&trace.Reason, &trace.Code, &trace.CPR, &trace.Attempts, &trace.RecordedStatus,
 	)
 	if err != nil {
 		return nil, err
 	}
 
 	out.StatusCode = int(statusCode.Int64)
+	if trace.CPR || trace.Attempts > 0 || trace.Reason != "" {
+		trace.PrepareForDisplay(out.StatusCode)
+		out.Trace = &trace
+	}
 	if resolvedAt.Valid {
 		t := resolvedAt.Time
 		out.ResolvedAt = &t
@@ -938,6 +958,9 @@ func buildOpsErrorLogsWhere(filter *service.OpsErrorLogFilter) (string, []any) {
 	clauses := make([]string, 0, 12)
 	args := make([]any, 0, 12)
 	clauses = append(clauses, "1=1")
+	if filter != nil && filter.LifecycleBucket != "" {
+		clauses = append(clauses, lifecycleErrorWhere(filter.LifecycleBucket))
+	}
 	if filter != nil && filter.BalanceMode == "hide" {
 		clauses = append(clauses, "NOT "+opsLocalUserBalanceSQL)
 	}
@@ -1076,7 +1099,12 @@ func buildOpsErrorLogsWhere(filter *service.OpsErrorLogFilter) (string, []any) {
 		like := "%" + q + "%"
 		args = append(args, like)
 		n := itoa(len(args))
-		clauses = append(clauses, "(e.request_id ILIKE $"+n+" OR e.client_request_id ILIKE $"+n+" OR e.error_message ILIKE $"+n+")")
+		search := "e.request_id ILIKE $" + n + " OR e.client_request_id ILIKE $" + n + " OR e.error_message ILIKE $" + n
+		if filter.UpstreamTrace {
+			search += " OR e.upstream_error_message ILIKE $" + n + " OR " + opsTraceCode + " ILIKE $" + n +
+				" OR (e.upstream_errors-> -1->>'upstream_request_id') ILIKE $" + n
+		}
+		clauses = append(clauses, "("+search+")")
 	}
 
 	if userQuery := strings.TrimSpace(filter.UserQuery); userQuery != "" {

@@ -1,9 +1,41 @@
 export default {
     ops: {
+      trace: {
+        view: '查看 {label} 的 {count} 条上游错误',
+        snapshot: '档案统计 {count} 条',
+        merge: '合并连续同类错误',
+        groups: '共 {count} 组 · 同一用户、密钥、账号和模型，同类错误相隔不超过 10 秒合并，展示最近一条。',
+        expand: '展开 {count} 条',
+        back: '返回合并列表',
+        search: '搜索请求 ID、上游请求 ID、错误码或原因',
+        retention: '明细按留存日志查询，与档案快照可能有差异。',
+        failed: '错误明细加载失败，请重试。',
+        attempts: '本次请求记录了 {count} 个上游错误事件，不含客户端另外发起的请求。',
+        requestId: '上游请求 ID（点击复制）',
+        channel: '检查渠道配置',
+        causes: {
+          identity: 'CPR 出站身份与原绑定不符',
+          capability: '模型或请求能力与上游不匹配',
+          noProvider: '当前没有可选的上游服务',
+          connection: 'CPR 与上游通信失败',
+          firstOutput: '等待首个有效输出超时',
+          quota: '本会话绑定的账号额度已用尽',
+          session: '会话繁忙或暂时无法查询绑定'
+        },
+        tips: {
+          identity: '请在 CPR 核对原绑定的出口代理和客户端身份。按用户锁定时，新建对话仍会沿用原绑定；如需续接，请恢复原出站身份。',
+          capability: '核对 Sub2API 模型映射与 CPR 分组的模型和功能权限。选择支持的模型或移除不支持的功能后重试。',
+          noProvider: '检查 CPR 客户端密钥绑定的分组、账号启用状态和可用额度。',
+          connection: '用下方请求 ID 在 CPR 请求日志中核对连接阶段、出口代理和发送状态。如已发送，先确认处理结果再重试。',
+          firstOutput: '在 CPR 核对排队和首字耗时。若请求已经发出，先确认上游结果，避免重复提交。',
+          quota: '在 CPR 中核对所绑定账号的额度和重置时间，不要停用整个共享渠道。',
+          session: '检查 CPR 中同一会话的排队、在途请求和路由存储状态。'
+        }
+      },
       wsPool: {
         title: 'OpenAI WebSocket 连接池',
         unavailable: 'WebSocket 连接池暂无数据',
-        scope: '本进程累计值，重启后清零，不受看板筛选条件影响。',
+        scope: '仅统计本进程直连上游的 WebSocket 连接池。使用 CPR 的 HTTP 桥接时，客户端仍可使用 WebSocket，CPR 自己建立的连接不计入此处。重启后清零，不受看板筛选影响。',
         utilization: '后台补池利用率',
         unused: '未用回收率',
         reuse: '前台复用率',

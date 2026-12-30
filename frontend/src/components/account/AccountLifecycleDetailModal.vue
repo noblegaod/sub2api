@@ -306,30 +306,7 @@
             </div>
           </div>
 
-          <!-- Error Breakdown -->
-          <div class="card p-4">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-medium text-gray-500 dark:text-gray-400">
-                {{ t('admin.accountLifecycle.detail.cards.errorBreakdown') }}
-              </span>
-              <span class="text-xs font-semibold text-gray-700 dark:text-gray-200">
-                {{ formatNumber(detail.summary.error_total) }}
-              </span>
-            </div>
-            <div class="mt-3 grid grid-cols-3 gap-2">
-              <div
-                v-for="errItem in errorBreakdownItems"
-                :key="errItem.label"
-                :class="[
-                  'rounded-lg px-2 py-1.5 text-center',
-                  errItem.count > 0 ? errItem.activeClass : 'bg-gray-100/70 text-gray-400 dark:bg-dark-700/60 dark:text-gray-500'
-                ]"
-              >
-                <div class="text-[11px] font-medium">{{ errItem.label }}</div>
-                <div class="text-sm font-bold">{{ formatNumber(errItem.count) }}</div>
-              </div>
-            </div>
-          </div>
+          <AccountLifecycleErrors :detail="detail" />
         </div>
 
         <!-- Daily Trend Chart -->
@@ -563,6 +540,7 @@ import {
 } from 'chart.js'
 import { Line } from 'vue-chartjs'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import AccountLifecycleErrors from './AccountLifecycleErrors.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'
 import EndpointDistributionChart from '@/components/charts/EndpointDistributionChart.vue'
@@ -653,19 +631,6 @@ const milestones = computed(() => {
     { label: t('admin.accountLifecycle.detail.milestones.lastUsed'), value: formatDateTime(p.last_used_at) },
     { label: t('admin.accountLifecycle.detail.milestones.expires'), value: formatDateTime(p.expires_at) },
     { label: t('admin.accountLifecycle.detail.milestones.archived'), value: formatDateTime(p.archived_at) }
-  ]
-})
-
-const errorBreakdownItems = computed(() => {
-  const s = detail.value?.summary
-  if (!s) return []
-  return [
-    { label: '403', count: s.error_403, activeClass: 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300' },
-    { label: '503/529', count: s.error_503, activeClass: 'bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300' },
-    { label: '401', count: s.error_401, activeClass: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' },
-    { label: '429', count: s.error_429, activeClass: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' },
-    { label: '5xx', count: s.error_5xx, activeClass: 'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300' },
-    { label: 'Other', count: s.error_other, activeClass: 'bg-gray-200 text-gray-800 dark:bg-dark-600 dark:text-gray-200' }
   ]
 })
 

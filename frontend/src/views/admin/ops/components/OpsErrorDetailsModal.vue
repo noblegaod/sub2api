@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Select from '@/components/common/Select.vue'
 import OpsErrorLogTable from './OpsErrorLogTable.vue'
-import { opsAPI, type OpsErrorLog } from '@/api/admin/ops'
+import { opsAPI, type LifecycleErrorScope, type OpsErrorListQueryParams, type OpsErrorLog } from '@/api/admin/ops'
 import { buildOpsErrorTimeParams } from '../utils/opsErrorParams'
 
 interface Props {
@@ -15,6 +15,7 @@ interface Props {
   platform?: string
   groupId?: number | null
   errorType: 'request' | 'upstream'
+  lifecycle?: LifecycleErrorScope
   resumeState?: boolean
 }
 
@@ -92,186 +93,165 @@ function close() {
 const sortBy = ref('created_at')
 const sortOrder = ref<'asc' | 'desc'>('desc')
 
+const grouped = ref(true)
+const repeatOf = ref<number>()
+const returnPage = ref(1)
+const search = ref('')
+const failed = ref(false)
+const isUpstream = computed(() => props.errorType === 'upstream')
+let requestVersion = 0
+
 function onSort(nextSortBy: string, nextSortOrder: 'asc' | 'desc') {
   sortBy.value = nextSortBy
   sortOrder.value = nextSortOrder
   page.value = 1
-  void fetchErrorLogs()
 }
 
+function expand(id: number) {
+  returnPage.value = page.value
+  page.value = 1
+  repeatOf.value = id
+}
+
+function backToGroups() {
+  repeatOf.value = undefined
+  page.value = returnPage.value
+}
+
+function resetFilters() {
+  q.value = ''
+  search.value = ''
+  statusCode.value = null
+  phase.value = ''
+  errorOwner.value = ''
+  viewMode.value = 'errors'
+  grouped.value = true
+  repeatOf.value = undefined
+  page.value = 1
+}
+
+const params = computed<OpsErrorListQueryParams>(() => {
+  const scope = props.lifecycle
+  const p: OpsErrorListQueryParams = {
+    page: page.value, page_size: pageSize.value, sort_by: sortBy.value, sort_order: sortOrder.value
+  }
+  if (scope) {
+    p.account_id = scope.accountId
+    p.lifecycle_bucket = scope.bucket
+    if (scope.lifetime) p.lifecycle_all = '1'
+    else {
+      p.start_date = scope.start
+      p.end_date = scope.end
+    }
+  } else {
+    Object.assign(p, buildOpsErrorTimeParams(props.timeRange, props.customStartTime, props.customEndTime))
+    if (props.platform?.trim()) p.platform = props.platform.trim()
+    if (props.groupId && props.groupId > 0) p.group_id = props.groupId
+    p.view = viewMode.value
+    if (statusCode.value === 'other') p.status_codes_other = '1'
+    else if (typeof statusCode.value === 'number') p.status_codes = String(statusCode.value)
+    if (phase.value) p.phase = phase.value
+    if (errorOwner.value) p.error_owner = errorOwner.value
+  }
+  if (search.value) p.q = search.value
+  if (isUpstream.value) {
+    p.trace_mode = repeatOf.value ? 'events' : grouped.value ? 'grouped' : 'raw'
+    if (repeatOf.value) p.repeat_of = repeatOf.value
+  }
+  return p
+})
+
 async function fetchErrorLogs() {
-  if (!props.show) return
-
+  const version = ++requestVersion
   loading.value = true
+  failed.value = false
   try {
-    const params: Record<string, any> = {
-      page: page.value,
-      page_size: pageSize.value,
-      view: viewMode.value,
-      sort_by: sortBy.value,
-      sort_order: sortOrder.value
-    }
-    Object.assign(params, buildOpsErrorTimeParams(props.timeRange, props.customStartTime, props.customEndTime))
-
-    if (props.timeRange === 'custom') {
-      if (props.customStartTime && props.customEndTime) {
-        params.start_time = props.customStartTime
-        params.end_time = props.customEndTime
-        delete params.time_range
-      } else {
-        // Safety fallback: avoid sending time_range=custom (backend doesn't support it)
-        params.time_range = '1h'
-      }
-    }
-
-    const platform = String(props.platform || '').trim()
-    if (platform) params.platform = platform
-    if (typeof props.groupId === 'number' && props.groupId > 0) params.group_id = props.groupId
-
-    if (q.value.trim()) params.q = q.value.trim()
-    if (statusCode.value === 'other') params.status_codes_other = '1'
-    else if (typeof statusCode.value === 'number') params.status_codes = String(statusCode.value)
-
-    const phaseVal = String(phase.value || '').trim()
-    if (phaseVal) params.phase = phaseVal
-
-    const ownerVal = String(errorOwner.value || '').trim()
-    if (ownerVal) params.error_owner = ownerVal
-
-
-    const res = props.errorType === 'upstream'
-      ? await opsAPI.listUpstreamErrors(params)
-      : await opsAPI.listRequestErrors(params)
+    const res = isUpstream.value
+      ? await opsAPI.listUpstreamErrors(params.value)
+      : await opsAPI.listRequestErrors(params.value)
+    if (version !== requestVersion) return
     rows.value = res.items || []
     total.value = res.total || 0
-  } catch (err) {
-    console.error('[OpsErrorDetailsModal] Failed to fetch error logs', err)
+  } catch {
+    if (version !== requestVersion) return
+    failed.value = true
     rows.value = []
     total.value = 0
   } finally {
-    loading.value = false
+    if (version === requestVersion) loading.value = false
   }
 }
 
-  function resetFilters() {
-    q.value = ''
-    statusCode.value = null
-    phase.value = props.errorType === 'upstream' ? 'upstream' : ''
-    errorOwner.value = ''
-    viewMode.value = 'errors'
-    page.value = 1
-    fetchErrorLogs()
-  }
+watch(q, (value, _, onCleanup) => {
+  const timer = window.setTimeout(() => { search.value = value.trim() }, 350)
+  onCleanup(() => window.clearTimeout(timer))
+})
 
+watch([statusCode, phase, errorOwner, viewMode, grouped, search, () => props.lifecycle,
+  () => props.timeRange, () => props.customStartTime, () => props.customEndTime,
+  () => props.platform, () => props.groupId], () => {
+  repeatOf.value = undefined
+  page.value = 1
+}, { flush: 'sync' })
 
-watch(
-  () => props.show,
-  (open) => {
-    if (!open) return
-    if (props.resumeState) return
-    page.value = 1
-    pageSize.value = 10
-    resetFilters()
+watch(() => props.show, (open) => {
+  if (!open) {
+    requestVersion++
+    return
   }
-)
+  if (props.resumeState) return
+  pageSize.value = 10
+  resetFilters()
+}, { flush: 'sync' })
 
-watch(
-  () => [props.timeRange, props.customStartTime, props.customEndTime, props.platform, props.groupId] as const,
-  () => {
-    if (!props.show) return
-    page.value = 1
-    fetchErrorLogs()
-  }
-)
-
-watch(
-  () => [page.value, pageSize.value] as const,
-  () => {
-    if (!props.show) return
-    fetchErrorLogs()
-  }
-)
-
-let searchTimeout: number | null = null
-watch(
-  () => q.value,
-  () => {
-    if (!props.show) return
-    if (searchTimeout) window.clearTimeout(searchTimeout)
-    searchTimeout = window.setTimeout(() => {
-      page.value = 1
-      fetchErrorLogs()
-    }, 350)
-  }
-)
-
-watch(
-  () => [statusCode.value, phase.value, errorOwner.value, viewMode.value] as const,
-  () => {
-    if (!props.show) return
-    page.value = 1
-    fetchErrorLogs()
-  }
-)
+watch([() => props.show, params], ([open], [wasOpen]) => {
+  if (!open || (!wasOpen && props.resumeState && !loading.value)) return
+  void fetchErrorLogs()
+}, { immediate: true })
 </script>
 
 <template>
   <BaseDialog :show="show" :title="modalTitle" width="full" @close="close">
-    <div class="flex h-full min-h-0 flex-col">
-      <!-- Filters -->
-      <div class="mb-4 flex-shrink-0 border-b border-gray-200 pb-4 dark:border-dark-700">
-        <div class="grid grid-cols-2 gap-2 md:grid-cols-8">
-          <div class="col-span-2 compact-select">
-            <div class="relative group">
-              <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
-                <svg
-                  class="h-3.5 w-3.5 text-gray-400 transition-colors group-focus-within:text-blue-500"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                </svg>
-              </div>
-              <input
-                v-model="q"
-                type="text"
-                class="w-full rounded-lg border-gray-200 bg-gray-50/50 py-1.5 pl-9 pr-3 text-xs font-medium text-gray-700 transition-all focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/10 dark:border-dark-700 dark:bg-dark-900 dark:text-gray-300 dark:focus:bg-dark-800"
-                :placeholder="t('admin.ops.errorDetails.searchPlaceholder')"
-              />
-            </div>
-          </div>
-
-          <div class="compact-select">
+    <div class="flex h-[76dvh] min-h-0 flex-col sm:h-[70dvh]">
+      <div v-if="lifecycle" class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl bg-primary-50 px-3 py-2 text-sm text-primary-800 dark:bg-primary-900/20 dark:text-primary-200">
+        <strong class="break-all">{{ lifecycle.accountName }} · #{{ lifecycle.accountId }}</strong>
+        <span>{{ lifecycle.lifetime ? t('admin.accountLifecycle.ranges.all') : lifecycle.start + ' – ' + lifecycle.end }}</span>
+        <span>{{ lifecycle.label }} · {{ t('admin.ops.trace.snapshot', { count: lifecycle.count }) }}</span>
+      </div>
+      <div v-if="!repeatOf" class="mb-3 flex flex-wrap items-center gap-2">
+        <input v-model="q" type="search" class="input min-w-0 flex-1 basis-56 !py-2 text-sm"
+          :placeholder="t(isUpstream ? 'admin.ops.trace.search' : 'admin.ops.errorDetails.searchPlaceholder')" />
+        <template v-if="!lifecycle">
+          <div class="compact-select w-28">
             <Select :model-value="statusCode" :options="statusCodeSelectOptions" @update:model-value="statusCode = $event as any" />
           </div>
-
-          <div class="compact-select">
+          <div v-if="!isUpstream" class="compact-select w-32">
             <Select :model-value="phase" :options="phaseSelectOptions" @update:model-value="phase = String($event ?? '')" />
           </div>
-
-          <div class="compact-select">
+          <div v-if="!isUpstream" class="compact-select w-28">
             <Select :model-value="errorOwner" :options="ownerSelectOptions" @update:model-value="errorOwner = String($event ?? '')" />
           </div>
-
-
-
-          <div class="compact-select">
+          <div class="compact-select w-28">
             <Select :model-value="viewMode" :options="viewModeSelectOptions" @update:model-value="viewMode = $event as any" />
           </div>
-
-          <div class="flex items-center justify-end">
-            <button type="button" class="rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-semibold text-gray-700 transition-colors hover:bg-gray-200 dark:bg-dark-700 dark:text-gray-300 dark:hover:bg-dark-600" @click="resetFilters">
-              {{ t('common.reset') }}
-            </button>
-          </div>
-        </div>
+        </template>
+        <label v-if="isUpstream" class="inline-flex cursor-pointer items-center gap-1.5 text-xs">
+          <input v-model="grouped" type="checkbox" class="accent-primary-600" />{{ t('admin.ops.trace.merge') }}
+        </label>
+        <button type="button" class="btn btn-secondary btn-sm" @click="resetFilters">{{ t('common.reset') }}</button>
       </div>
-
-      <!-- Body -->
-      <div class="flex min-h-0 flex-1 flex-col">
-        <div class="mb-2 flex-shrink-0 text-xs text-gray-500 dark:text-gray-400">
-          {{ t('admin.ops.errorDetails.total') }} {{ total }}
+      <div v-else class="mb-3">
+        <button type="button" class="btn btn-secondary btn-sm" @click="backToGroups">← {{ t('admin.ops.trace.back') }}</button>
+      </div>
+      <div v-if="failed" class="flex items-center gap-3 p-3 text-sm text-red-600" role="alert">
+        {{ t('admin.ops.trace.failed') }}
+        <button type="button" class="btn btn-secondary" @click="fetchErrorLogs">{{ t('common.retry') }}</button>
+      </div>
+      <div v-else class="flex min-h-0 flex-1 flex-col">
+        <div class="mb-2 flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+          <span v-if="isUpstream && grouped && !repeatOf">{{ t('admin.ops.trace.groups', { count: total }) }}</span>
+          <span v-else>{{ t('admin.ops.errorDetails.total') }} {{ total }}</span>
+          <span v-if="lifecycle && !repeatOf" class="hidden sm:inline">{{ t('admin.ops.trace.retention') }}</span>
         </div>
 
           <OpsErrorLogTable
@@ -284,6 +264,7 @@ watch(
             :page-size="pageSize"
             @openErrorDetail="emit('openErrorDetail', $event)"
             @sort="onSort"
+            @expand-repeats="expand"
 
             @update:page="page = $event"
             @update:pageSize="pageSize = $event"

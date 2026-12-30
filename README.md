@@ -84,6 +84,10 @@ docker compose -f docker-compose.dev.yml ps
 
 ## 核心功能
 
+- **账号性能**：同时查看最近 30、60、180 分钟降智率，以及首字平均值和 P25。账号检测按每条规则最近 30 轮统计，和时间窗口径不同。
+- **利润对账**：按日核对分组、钱包和定价维度的差异。升级至本版前请备份数据库，启动时将自动应用迁移 468–471。
+- **QQ 群机器人**：支持群消息归档、手动管理及联网搜索。启用前请检查群消息记录范围和相关权限。
+
 | 模块 | 功能与文档 |
 | --- | --- |
 | 模型与协议 | OpenAI Responses、Chat Completions、Anthropic、Gemini 及其他兼容平台；模型映射、复合渠道、优先调度、WebSocket / HTTP 桥接、工具历史与压缩。[Excel / BPS](docs/excel-bps.md) · [上下文恢复](docs/openai-agent-continuation.md) |

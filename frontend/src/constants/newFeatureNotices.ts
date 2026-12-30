@@ -4,6 +4,7 @@
  * browser; use a new ID to announce the feature again in a later release.
  */
 export const NEW_FEATURE_NOTICES = {
+  createUserSubscriptions: 'create-user-subscriptions-v1',
   openaiPoolMetrics: 'openai-ws-pool-metrics-20261229',
   monitorHealth: 'account-monitor-health-20261229',
   profitReconciliation: 'profit-reconciliation-v1',

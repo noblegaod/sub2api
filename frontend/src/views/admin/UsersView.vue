@@ -827,7 +827,7 @@
       @confirm="confirmBulkDelete"
       @cancel="bulkDeleteIds = []"
     />
-    <UserCreateModal :show="showCreateModal" @close="showCreateModal = false" @success="loadUsers" />
+    <UserCreateModal :show="showCreateModal" :groups="allGroups" @close="showCreateModal = false" @success="loadUsers" />
     <UserEditModal :show="showEditModal" :user="editingUser" @close="closeEditModal" @success="loadUsers" />
     <BulkEditUserModal
       :show="showBulkEditModal"

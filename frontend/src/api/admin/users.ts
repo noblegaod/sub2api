@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from '../client'
+import type { DefaultSubscriptionSetting } from './settings'
 import { listPlatformIds } from '@/constants/platformCatalog'
 import type { AccountPlatform, AdminUser, UserDisplaySnapshot, UpdateUserRequest, PaginatedResponse, ApiKey } from '@/types'
 
@@ -139,6 +140,7 @@ export async function create(userData: {
   rpm_limit?: number
   observer_group_ids?: number[] | null
   allowed_groups?: number[] | null
+  subscriptions?: DefaultSubscriptionSetting[]
 }): Promise<AdminUser> {
   const { data } = await apiClient.post<AdminUser>('/admin/users', userData)
   return data

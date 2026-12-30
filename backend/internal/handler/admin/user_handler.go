@@ -79,6 +79,8 @@ type CreateUserRequest struct {
 	AllowedGroups        []int64  `json:"allowed_groups"`
 	ObserverGroupIDs     []int64  `json:"observer_group_ids"`
 	RestrictPublicGroups bool     `json:"restrict_public_groups"`
+
+	Subscriptions []service.DefaultSubscriptionSetting `json:"subscriptions" binding:"omitempty,max=100"`
 }
 
 // UpdateUserRequest represents admin update user request
@@ -336,6 +338,7 @@ func (h *UserHandler) Create(c *gin.Context) {
 		Concurrency:          req.Concurrency,
 		RPMLimit:             req.RPMLimit,
 		AllowedGroups:        req.AllowedGroups,
+		Subscriptions:        req.Subscriptions,
 		ObserverGroupIDs:     req.ObserverGroupIDs,
 		RestrictPublicGroups: req.RestrictPublicGroups,
 		ActorAdminID:         getAdminIDFromContext(c),

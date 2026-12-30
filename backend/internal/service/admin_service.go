@@ -179,6 +179,7 @@ type CreateUserInput struct {
 	Concurrency          int
 	RPMLimit             int
 	AllowedGroups        []int64
+	Subscriptions        []DefaultSubscriptionSetting
 	ObserverGroupIDs     []int64
 	RestrictPublicGroups bool
 	// ActorAdminID 执行本次操作的管理员ID(来自JWT)，仅用于权限敏感操作的审计日志。

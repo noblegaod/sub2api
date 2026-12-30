@@ -198,7 +198,8 @@ func (s *adminServiceImpl) CreateUser(ctx context.Context, input *CreateUserInpu
 	if err := user.SetPassword(input.Password); err != nil {
 		return nil, err
 	}
-	if err := s.userRepo.Create(ctx, user); err != nil {
+	assigned, err := s.createUserWithSubscriptions(ctx, user, input)
+	if err != nil {
 		return nil, err
 	}
 	// 创建管理员属权限敏感操作，落审计日志（含操作者），便于事后追溯。
@@ -206,7 +207,7 @@ func (s *adminServiceImpl) CreateUser(ctx context.Context, input *CreateUserInpu
 		logger.LegacyPrintf("service.admin", "audit: admin user created actor_admin_id=%d target_user_id=%d",
 			input.ActorAdminID, user.ID)
 	}
-	s.assignDefaultSubscriptions(ctx, user.ID)
+	s.assignDefaultSubscriptions(ctx, user.ID, assigned)
 	s.assignDefaultPlatformQuotas(ctx, user)
 	return user, nil
 }
@@ -243,12 +244,15 @@ func (s *adminServiceImpl) ensureNotLastAdmin(ctx context.Context) error {
 	return nil
 }
 
-func (s *adminServiceImpl) assignDefaultSubscriptions(ctx context.Context, userID int64) {
+func (s *adminServiceImpl) assignDefaultSubscriptions(ctx context.Context, userID int64, assigned map[int64]bool) {
 	if s.settingService == nil || s.defaultSubAssigner == nil || userID <= 0 {
 		return
 	}
 	items := s.settingService.GetDefaultSubscriptions(ctx)
 	for _, item := range items {
+		if assigned[item.GroupID] {
+			continue // 手选时长优先，同组的默认赠送不能再续一次。
+		}
 		if _, _, err := s.defaultSubAssigner.AssignOrExtendSubscription(ctx, &AssignSubscriptionInput{
 			UserID:       userID,
 			GroupID:      item.GroupID,

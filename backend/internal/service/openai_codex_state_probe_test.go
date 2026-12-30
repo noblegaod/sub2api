@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -128,6 +129,11 @@ func TestProbeOpenAICodexStateCPR(t *testing.T) {
 	got := s.ProbeOpenAICodexState(context.Background(), a, "")
 	require.Equal(t, OpenAICodexStateHealthy, got.Verdict)
 	require.Len(t, u.calls, 2)
+	actor := u.calls[0].header.Get("X-Sub2api-User-Id")
+	id, err := strconv.ParseInt(actor, 10, 64)
+	require.NoError(t, err)
+	require.Greater(t, id, int64(1<<52))
+	require.Less(t, id, int64(1<<53))
 	for _, call := range u.calls {
 		require.Equal(t, internalCPRBaseURL+"/responses", call.target)
 		require.True(t, call.noRedirect)
@@ -136,13 +142,38 @@ func TestProbeOpenAICodexStateCPR(t *testing.T) {
 		require.NotEmpty(t, call.header.Get("Authorization"))
 		require.NotEmpty(t, call.header.Get("Session-Id"))
 		require.Equal(t, u.calls[0].header.Get("Session-Id"), call.header.Get("Session-Id"))
-		require.Equal(t, "4503599627370582", call.header.Get("X-Sub2api-User-Id"))
-		require.Equal(t, "4503599627370582", call.header.Get("X-Sub2api-Key-Id"))
+		require.Equal(t, actor, call.header.Get("X-Sub2api-User-Id"))
+		require.Equal(t, actor, call.header.Get("X-Sub2api-Key-Id"))
 	}
 	require.Equal(t, "sample", u.calls[1].header.Get(openAICodexTurnStateHeader))
 	got = s.ProbeOpenAICodexState(context.Background(), a, "")
 	require.Equal(t, OpenAICodexStateInconclusive, got.Verdict)
 	require.Equal(t, OpenAICodexStateFailureNoTicket, got.Failure)
+	require.Len(t, u.calls, 3)
+	require.NotEqual(t, u.calls[0].header.Get("Session-Id"), u.calls[2].header.Get("Session-Id"))
+	require.NotEqual(t, actor, u.calls[2].header.Get("X-Sub2api-User-Id"))
+	require.Equal(t, u.calls[2].header.Get("X-Sub2api-User-Id"), u.calls[2].header.Get("X-Sub2api-Key-Id"))
+}
+
+func TestProbeOpenAICodexStateCPRIdentityMismatch(t *testing.T) {
+	a := newCodexModelsAPIKeyTestAccount(internalCPRBaseURL)
+	a.ID = 7
+	a.Extra = map[string]any{OpenAICPRSessionHeadersKey: true, OpenAICPRUserRoutingKey: true}
+	rejected := stateProbeReply{status: 400, body: `{"error":{"code":"session_outbound_identity_mismatch","message":"Identity changed"}}`}
+	for _, replies := range [][]stateProbeReply{{rejected}, {stateProbeMint("sample"), rejected}} {
+		u := &stateProbeUpstream{replies: replies}
+		s := newCodexModelsAPIKeyTestService(u)
+		s.cfg.Security.URLAllowlist.AllowCPRInternalHTTP = true
+		got := s.ProbeOpenAICodexState(context.Background(), a, "gpt-6.2-sol")
+		require.Len(t, u.calls, len(replies))
+		require.Equal(t, OpenAICodexStateInconclusive, got.Verdict)
+		require.Equal(t, OpenAICodexStateFailureUpstreamError, got.Failure)
+		require.Contains(t, got.Reason, "CPR")
+		require.Contains(t, got.Reason, "出站身份")
+		require.Equal(t, "Identity changed", got.Detail)
+		got.LatencyMs = 13
+		require.Contains(t, openAICodexStateScheduledSummary(got), "13 毫秒")
+	}
 }
 
 func TestProbeOpenAICodexStateHealthyWhenContinuationKeepsTicket(t *testing.T) {

@@ -118,7 +118,11 @@ func openAICodexStateScheduledSummary(r *OpenAICodexStateProbeResult) string {
 	} else {
 		fmt.Fprintf(&b, "探测模型：%s\n", r.Model)
 	}
-	fmt.Fprintf(&b, "耗时：%.1f 秒", float64(r.LatencyMs)/1000)
+	if r.LatencyMs < 1000 {
+		fmt.Fprintf(&b, "耗时：%d 毫秒", r.LatencyMs)
+	} else {
+		fmt.Fprintf(&b, "耗时：%.1f 秒", float64(r.LatencyMs)/1000)
+	}
 	return b.String()
 }
 

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -89,8 +90,9 @@ type openAICodexStateShot struct {
 	cookies []string
 	model   string
 	// streamErr 非空表示 200 但回复流没有完整跑完（上游过载、额度用尽等流内失败）。
-	streamErr error
-	detail    string
+	streamErr           error
+	detail              string
+	cprIdentityMismatch bool
 }
 
 // ProbeOpenAICodexState 用两发极小请求判断账号是否降智：
@@ -181,8 +183,12 @@ func (s *OpenAIGatewayService) probeCPRState(ctx context.Context, a *Account, re
 		result.fail(OpenAICodexStateFailureAccountError, "CPR 请求地址无效", "")
 		return
 	}
-	actor := strconv.FormatInt(1<<52+a.ID, 10)
-	session := uuid.NewString()
+	// CPR 按用户锁定出口，仅换会话仍会沿用旧代理。每轮用 UUID 的随机尾部
+	// 分配 (2^52, 2^53) 内的诊断用户，两发共享身份，不能在续接时重新分配。
+	round := uuid.Must(uuid.NewV7())
+	const baseID = 1 << 52
+	actor := strconv.FormatUint(baseID+1+binary.BigEndian.Uint64(round[8:])%(baseID-1), 10)
+	session := round.String()
 	runOpenAICodexStateProbe(ctx, result, "", func(state, _ string) (openAICodexStateShot, error) {
 		return fireOpenAICodexStateShotRequest(ctx, make(http.Header), result.Model, state, "", func(req *http.Request) (*http.Response, error) {
 			dest := *target
@@ -336,6 +342,8 @@ func (r *OpenAICodexStateProbeResult) shotUsable(ctx context.Context, step strin
 		r.fail(OpenAICodexStateFailureAccountError, fmt.Sprintf("%s被上游拒绝（HTTP %d），账号令牌可能失效或被封", step, shot.status), shot.detail)
 	case shot.status == http.StatusTooManyRequests:
 		r.fail(OpenAICodexStateFailureRateLimited, step+"被上游限流（HTTP 429），请稍后再试", shot.detail)
+	case shot.cprIdentityMismatch:
+		r.fail(OpenAICodexStateFailureUpstreamError, step+"被 CPR 拒绝（HTTP 400）：出站身份与绑定不符，请核对出口代理和客户端身份。本轮无法判断模型质量。", shot.detail)
 	case shot.status == http.StatusBadRequest && strings.Contains(strings.ToLower(shot.detail), "not supported"):
 		r.fail(OpenAICodexStateFailureModelUnsupported, "该账号的套餐不支持这个模型（HTTP 400），请换一个模型再测", shot.detail)
 	default:
@@ -470,6 +478,7 @@ func fireOpenAICodexPromptShotRequest(ctx context.Context, headers http.Header, 
 	}
 	if out.status != http.StatusOK {
 		out.detail = openAICodexStateDetail(data)
+		out.cprIdentityMismatch = out.status == http.StatusBadRequest && req.Header.Get("X-Sub2api-User-Id") != "" && extractUpstreamErrorCode(data) == cprOutboundIdentityMismatch
 		return out, nil
 	}
 	out.answer = astraCandyStreamAnswer(data)
